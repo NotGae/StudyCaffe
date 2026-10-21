@@ -1,0 +1,809 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenAPI definition",
+    "version": "v0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Generated server url"
+    }
+  ],
+  "tags": [
+    {
+      "name": "StudySession",
+      "description": "공부 세션 관리 API"
+    },
+    {
+      "name": "StudyRoom",
+      "description": "상설 스터디룸 관리 API"
+    },
+    {
+      "name": "StudySession Statistics",
+      "description": "공부 시간 통계 조회 API"
+    }
+  ],
+  "paths": {
+    "/api/study-sessions": {
+      "post": {
+        "tags": [
+          "StudySession"
+        ],
+        "summary": "공부 시작",
+        "operationId": "start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudySessionStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/{sessionId}/resume": {
+      "post": {
+        "tags": [
+          "StudySession"
+        ],
+        "summary": "공부 재개",
+        "operationId": "resume",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/{sessionId}/pause": {
+      "post": {
+        "tags": [
+          "StudySession"
+        ],
+        "summary": "공부 일시정지",
+        "operationId": "pause",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/{sessionId}/finish": {
+      "post": {
+        "tags": [
+          "StudySession"
+        ],
+        "summary": "공부 종료",
+        "operationId": "finish",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-rooms": {
+      "get": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "공개 스터디룸 목록 조회",
+        "operationId": "findAll",
+        "parameters": [
+          {
+            "name": "pageable",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Pageable"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedModelStudyRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "스터디룸 생성",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyRoomCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-rooms/{roomId}/join": {
+      "post": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "스터디룸 가입",
+        "operationId": "join",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-rooms/{roomId}": {
+      "get": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "스터디룸 상세 조회",
+        "operationId": "findById",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "스터디룸 폐쇄",
+        "operationId": "close",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "스터디룸 수정",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyRoomUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/statistics/week": {
+      "get": {
+        "tags": [
+          "StudySession Statistics"
+        ],
+        "summary": "이번 주 공부 시간 조회",
+        "description": "한국 시간 기준 월요일부터 일요일까지의 공부 시간을 조회합니다.",
+        "operationId": "getThisWeek",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionStatisticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/statistics/today": {
+      "get": {
+        "tags": [
+          "StudySession Statistics"
+        ],
+        "summary": "오늘 공부 시간 조회",
+        "description": "한국 시간 기준 오늘의 공부 시간을 조회합니다.",
+        "operationId": "getToday",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionStatisticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/statistics/month": {
+      "get": {
+        "tags": [
+          "StudySession Statistics"
+        ],
+        "summary": "이번 달 공부 시간 조회",
+        "description": "한국 시간 기준 매월 1일부터 마지막 날까지의 공부 시간을 조회합니다.",
+        "operationId": "getThisMonth",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionStatisticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/me": {
+      "get": {
+        "tags": [
+          "StudySession"
+        ],
+        "summary": "내 완료된 공부 세션 기록 조회",
+        "operationId": "getCompleted",
+        "parameters": [
+          {
+            "name": "pageable",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Pageable"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedModelStudySessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-sessions/me/active": {
+      "get": {
+        "tags": [
+          "StudySession"
+        ],
+        "summary": "내 활성 공부 세션 조회",
+        "operationId": "getActive",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudySessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-rooms/members/me": {
+      "get": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "내가 소속된 스터디룸 조회",
+        "operationId": "getMyRoom",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStudyRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": [
+          "member-controller"
+        ],
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/study-rooms/{roomId}/members/me": {
+      "delete": {
+        "tags": [
+          "StudyRoom"
+        ],
+        "summary": "스터디룸 탈퇴",
+        "operationId": "leave",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "StudySessionStartRequest": {
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "roomId"
+        ]
+      },
+      "StudySessionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "roomId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "STUDYING",
+              "PAUSED",
+              "COMPLETED"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastResumedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accumulatedSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currentStudySeconds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StudyRoomCreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 50,
+            "minimum": 2
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "StudyRoomResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "memberCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "CLOSED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StudyRoomUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "DailyStudyTimeResponse": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "studySeconds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StudySessionStatisticsResponse": {
+        "type": "object",
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "totalStudySeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dailyStudyTimes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyStudyTimeResponse"
+            }
+          }
+        }
+      },
+      "Pageable": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PageMetadata": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PagedModelStudySessionResponse": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudySessionResponse"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMetadata"
+          }
+        }
+      },
+      "PagedModelStudyRoomResponse": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudyRoomResponse"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMetadata"
+          }
+        }
+      },
+      "MyStudyRoomResponse": {
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MemberResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profileImage": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "GOOGLE",
+              "NAVER"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

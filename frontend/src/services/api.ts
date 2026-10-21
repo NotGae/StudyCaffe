@@ -1,0 +1,30 @@
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+export async function apiFetch<T>(path: string, init: RequestInit = {}, expectedStatus?: number): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(`/api${path}`, { ...init, headers, credentials: "include", cache: "no-store", redirect: "error" });
+  if (!response.ok) {
+    let problem: { title?: string; detail?: string } = {};
+    if (response.headers.get("content-type")?.includes("json")) {
+      try { problem = await response.json(); } catch { /* Empty or invalid error body. */ }
+    }
+    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("auth-expired"));
+    const messages: Record<number, string> = { 400: "입력값을 확인해 주세요.", 401: "로그인이 필요하거나 세션이 만료되었습니다.", 403: "이 작업을 수행할 권한이 없습니다.", 404: "요청한 정보를 찾을 수 없습니다.", 409: "현재 상태에서는 이 작업을 수행할 수 없습니다." };
+    throw new ApiError(response.status, problem.title ?? "", problem.detail ?? messages[response.status] ?? `요청 실패 (${response.status})`);
+  }
+  if (expectedStatus !== undefined && response.status !== expectedStatus) throw new Error(`서버 처리 결과를 확인하지 못했습니다 (${response.status}). 상태를 다시 확인해 주세요.`);
+  if (response.status === 204) return undefined as T;
+  if (!response.headers.get("content-type")?.includes("json")) throw new Error("서버 응답 형식을 확인할 수 없습니다.");
+  return response.json();
+}
+
+

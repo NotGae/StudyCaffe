@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getAuth, getAuthStatus, logout } from '../src/services/auth.ts';
+const member = { id: '6f9e676b-4f76-45d2-a72c-d7d44d86712e', name: 'Member' };
+test('UUID session sends cookies and bypasses cache', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/me'); assert.equal(options.credentials, 'include'); assert.equal(options.cache, 'no-store');
+    return Response.json(member);
+  });
+  assert.deepEqual(await getAuth(), { authStatus: 'authenticated', member });
+});
+test('only 401 means anonymous; malformed and server errors remain unavailable', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const [response, expected] of [[new Response(null, { status: 401 }), 'anonymous'], [new Response(null, { status: 500 }), 'unavailable'], [new Response('<html/>'), 'unavailable'], [Response.json({ id: 1 }), 'unavailable']]) {
+    fetch.mock.mockImplementation(async () => response); assert.equal(await getAuthStatus(), expected);
+  }
+  fetch.mock.mockImplementation(async () => { throw new TypeError('offline'); });
+  assert.equal(await getAuthStatus(), 'unavailable');
+});
+test('cancelled navigation propagates abort', async t => {
+  const controller = new AbortController(); controller.abort();
+  t.mock.method(globalThis, 'fetch', async () => { throw controller.signal.reason; });
+  await assert.rejects(getAuthStatus(controller.signal), { name: 'AbortError' });
+});
+test('logout posts cookies, accepts empty 204, and verifies session termination', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url); assert.equal(options.credentials, 'include');
+    if (url === '/api/logout') { assert.equal(options.method, 'POST'); return new Response(null, { status: 204 }); }
+    return new Response(null, { status: 401 });
+  });
+  await logout(); assert.deepEqual(calls, ['/api/logout', '/api/me']);
+});
+test('logout rejects failure and a still-authenticated session', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
+  await assert.rejects(logout(), /403/);
+  fetch.mock.mockImplementation(async url => url === '/api/logout' ? new Response(null, { status: 204 }) : Response.json(member));
+  await assert.rejects(logout(), /세션 종료/);
+});

@@ -1,0 +1,60 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    container_name: app-backend
+
+    env_file:
+      - .env
+    environment:
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    expose:
+      - '8080'
+
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: app-frontend
+
+    ports:
+      - '3000:80'
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+
+    container_name: app-redis
+
+    command:
+      - redis-server
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+
+    expose:
+      - '6379'
+
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+    restart: unless-stopped
