@@ -22,7 +22,7 @@ export default function App() {
   }, [revalidate]);
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
-    document.title = pathname.startsWith("/login") ? "로그인 · notgae" : "notgae";
+    document.title = pathname.startsWith("/login") ? "로그인 · StudyCaffe" : "StudyCaffe";
   }, [pathname]);
   return (
     <div className="app-shell">
@@ -36,7 +36,7 @@ export default function App() {
       </main>
       <MobileNav /><footer className="app-footer">
         <div className="container-fluid workspace d-flex flex-wrap justify-content-between gap-2 small text-body-secondary">
-          <span>notgae</span>
+          <span>StudyCaffe</span>
         </div>
       </footer>
     </div>

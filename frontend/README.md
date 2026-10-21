@@ -1,4 +1,4 @@
-# notgae
+# StudyCaffe
 
 React / TypeScript / Vite 프론트엔드입니다.
 

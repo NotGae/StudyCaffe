@@ -10,7 +10,7 @@ export default function HomePage() {
       {authStatus === "authenticated" ? <ActiveStudyCard key={member?.id}/> : <article className="card feature-card"><span className="feature-icon">◷</span><h3>집중 타이머</h3><p>공부한 시간은 서버에 기록되어, 다시 돌아와도 이어갈 수 있어요.</p><Link to="/login">로그인하고 시작하기 →</Link></article>}
       <article className="card feature-card"><span className="feature-icon">◌</span><h3>함께하는 집중</h3><p>같은 방에서 조용히 공부하고, 필요할 때 채팅으로 이야기를 나눠요.</p><Link to="/my-study">내 공부 기록 보기 →</Link></article></div>
     {authStatus === "unavailable" && <p className="alert alert-warning" role="alert">로그인 상태를 확인하지 못했습니다. 상단의 다시 확인을 이용해 주세요.</p>}
-    <div className="quiet-banner"><span>✧</span><p>빠르게보다 꾸준하게.<br/><strong>오늘의 작은 집중을 응원해요.</strong></p><span>notgae study café</span></div>
+    <div className="quiet-banner"><span>✧</span><p>빠르게보다 꾸준하게.<br/><strong>오늘의 작은 집중을 응원해요.</strong></p><span>StudyCaffe study café</span></div>
   </section>;
 }
 function ActiveStudyCard() {

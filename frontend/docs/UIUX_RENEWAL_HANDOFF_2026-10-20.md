@@ -1,4 +1,4 @@
-# NOTGAE 프론트 UI/UX 리뉴얼 인수인계
+# StudyCaffe 프론트 UI/UX 리뉴얼 인수인계
 
 기준: `NOTGAE_Frontend_UIUX_Master_Plan_2026-10-20.md`. 기존 REST, OAuth 세션 쿠키, STOMP 경로를 유지했다. 신규 의존성 및 백엔드 코드 변경은 없다.
 
