@@ -2,6 +2,7 @@ package com.notgae.backend.studyroom.dto;
 
 import com.notgae.backend.studyroom.domain.StudyRoom;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
+import com.notgae.backend.studyroom.domain.StudyRoomVisibility;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -14,7 +15,9 @@ public record StudyRoomResponse(
         Integer capacity,
         long memberCount,
         StudyRoomStatus status,
-        Instant createdAt
+        Instant createdAt,
+        StudyRoomVisibility visibility,
+        boolean passwordRequired
 ) {
 
     public static StudyRoomResponse from(
@@ -29,7 +32,9 @@ public record StudyRoomResponse(
                 room.getCapacity(),
                 memberCount,
                 room.getStatus(),
-                room.getCreatedAt()
+                room.getCreatedAt(),
+                room.getVisibility(),
+                room.isPrivate()
         );
     }
 }

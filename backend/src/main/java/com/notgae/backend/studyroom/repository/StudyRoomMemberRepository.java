@@ -1,6 +1,7 @@
 package com.notgae.backend.studyroom.repository;
 
 import com.notgae.backend.studyroom.domain.StudyRoomMember;
+import com.notgae.backend.studyroom.domain.StudyRoomStatus;
 import com.notgae.backend.studyroom.repository.projection.RoomMemberCount;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -47,5 +48,29 @@ public interface StudyRoomMemberRepository
     @EntityGraph(attributePaths = {"member"})
     List<StudyRoomMember> findAllByRoomIdOrderByIdAsc(
             Long roomId
+    );
+
+    @Query("""
+    SELECT rm
+    FROM StudyRoomMember rm
+    JOIN FETCH rm.member
+    WHERE rm.room.id = :roomId
+    ORDER BY rm.joinedAt ASC, rm.id ASC
+    """)
+    List<StudyRoomMember> findAllWithMemberByRoomId(
+            @Param("roomId") Long roomId
+    );
+
+    @Query("""
+        SELECT r.id
+        FROM StudyRoomMember membership
+        JOIN membership.room r
+        WHERE membership.member.id = :memberId
+          AND r.owner.id = :memberId
+          AND r.status = :status
+        """)
+    Optional<Long> findActiveOwnedRoomId(
+            @Param("memberId") UUID memberId,
+            @Param("status") StudyRoomStatus status
     );
 }

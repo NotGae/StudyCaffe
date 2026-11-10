@@ -8,8 +8,13 @@ import com.notgae.backend.realtime.event.StudyRoomAccessRevokedEvent;
 import com.notgae.backend.studyroom.domain.StudyRoom;
 import com.notgae.backend.studyroom.domain.StudyRoomMember;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
+import com.notgae.backend.studyroom.domain.StudyRoomVisibility;
 import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
+import com.notgae.backend.studyroom.dto.StudyRoomPasswordChangeRequest;
 import com.notgae.backend.studyroom.dto.StudyRoomUpdateRequest;
+import com.notgae.backend.studyroom.dto.StudyRoomVisibilityChangeRequest;
+import com.notgae.backend.studyroom.repository.StudyRoomBanRepository;
+import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 import com.notgae.backend.studysession.repository.StudySessionRepository;
@@ -17,10 +22,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -38,7 +47,11 @@ class StudyRoomServiceTest {
     @Mock StudyRoomMemberRepository roomMemberRepository;
     @Mock MemberRepository memberRepository;
     @Mock StudySessionRepository sessionRepository;
+    @Mock StudyRoomPlaylistItemRepository playlistRepository;
+    @Mock StudyRoomBanRepository banRepository;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock PasswordEncoder passwordEncoder;
+    @Mock RoomJoinAttemptLimiter joinAttemptLimiter;
 
     @InjectMocks StudyRoomService service;
 
@@ -54,6 +67,16 @@ class StudyRoomServiceTest {
         otherId = UUID.randomUUID();
         owner = mock(Member.class);
         room = mock(StudyRoom.class);
+        lenient().when(room.getVisibility())
+                .thenReturn(StudyRoomVisibility.PUBLIC);
+        lenient().when(room.isPublic())
+                .thenAnswer(invocation ->
+                        room.getVisibility() == StudyRoomVisibility.PUBLIC
+                );
+        lenient().when(room.isPrivate())
+                .thenAnswer(invocation ->
+                        room.getVisibility() == StudyRoomVisibility.PRIVATE
+                );
     }
 
     @Test
@@ -370,6 +393,655 @@ class StudyRoomServiceTest {
         assertThat(response.roomId()).isNull();
     }
 
+    @Test
+    @DisplayName("기존 생성 요청은 PUBLIC 스터디룸을 생성한다")
+    void create_defaultPublicRoom() {
+
+        // given
+        lockedMember(ownerId, owner);
+
+        when(roomMemberRepository.findByMemberId(ownerId))
+                .thenReturn(Optional.empty());
+
+        var request = new StudyRoomCreateRequest(
+                "공개 스터디룸",
+                "공개방 테스트",
+                5
+        );
+
+        // when
+        service.create(ownerId, request);
+
+        // then
+        ArgumentCaptor<StudyRoom> captor =
+                ArgumentCaptor.forClass(StudyRoom.class);
+
+        verify(roomRepository).save(captor.capture());
+
+        StudyRoom saved = captor.getValue();
+
+        assertThat(saved.getVisibility())
+                .isEqualTo(StudyRoomVisibility.PUBLIC);
+
+        assertThat(saved.getPasswordHash()).isNull();
+
+        verifyNoInteractions(passwordEncoder);
+
+        verify(roomMemberRepository)
+                .save(any(StudyRoomMember.class));
+    }
+
+    @Test
+    @DisplayName("비공개방은 인코딩된 비밀번호 해시를 저장한다")
+    void create_privateRoomWithEncodedPassword() {
+
+        // given
+        lockedMember(ownerId, owner);
+
+        when(roomMemberRepository.findByMemberId(ownerId))
+                .thenReturn(Optional.empty());
+
+        String rawPassword = "MyRoom2026!";
+        String encodedPassword = "encoded-for-test";
+
+        when(passwordEncoder.encode(rawPassword))
+                .thenReturn(encodedPassword);
+
+        var request = new StudyRoomCreateRequest(
+                "비공개 스터디룸",
+                "비공개방 테스트",
+                5,
+                StudyRoomVisibility.PRIVATE,
+                rawPassword
+        );
+
+        // when
+        service.create(ownerId, request);
+
+        // then
+        ArgumentCaptor<StudyRoom> captor =
+                ArgumentCaptor.forClass(StudyRoom.class);
+
+        verify(roomRepository).save(captor.capture());
+
+        StudyRoom saved = captor.getValue();
+
+        assertThat(saved.getVisibility())
+                .isEqualTo(StudyRoomVisibility.PRIVATE);
+
+        assertThat(saved.getPasswordHash())
+                .isEqualTo(encodedPassword)
+                .isNotEqualTo(rawPassword);
+
+        verify(passwordEncoder).encode(rawPassword);
+
+        verify(roomMemberRepository)
+                .save(any(StudyRoomMember.class));
+    }
+
+    @Test
+    @DisplayName("비공개방 비밀번호가 없으면 생성할 수 없다")
+    void create_privateRoomWithoutPassword_denied() {
+
+        var request = new StudyRoomCreateRequest(
+                "비공개방",
+                "비밀번호 없음",
+                5,
+                StudyRoomVisibility.PRIVATE,
+                null
+        );
+
+        assertThatThrownBy(() ->
+                service.create(ownerId, request)
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(400)
+        );
+
+        verifyNoInteractions(passwordEncoder);
+        verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("비밀번호가 너무 짧으면 생성할 수 없다")
+    void create_privateRoomWithShortPassword_denied() {
+
+        var request = new StudyRoomCreateRequest(
+                "비공개방",
+                "짧은 비밀번호",
+                5,
+                StudyRoomVisibility.PRIVATE,
+                "123"
+        );
+
+        assertThatThrownBy(() ->
+                service.create(ownerId, request)
+        ).isInstanceOf(ResponseStatusException.class);
+
+        verifyNoInteractions(passwordEncoder);
+        verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("BCrypt 최대 입력 길이를 초과하면 거부한다")
+    void create_passwordExceeds72Bytes_denied() {
+
+        String password = "a".repeat(73);
+
+        var request = new StudyRoomCreateRequest(
+                "비공개방",
+                "긴 비밀번호",
+                5,
+                StudyRoomVisibility.PRIVATE,
+                password
+        );
+
+        assertThatThrownBy(() ->
+                service.create(ownerId, request)
+        ).isInstanceOf(ResponseStatusException.class);
+
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    @DisplayName("공개방은 의미 있는 비밀번호를 받을 수 없다")
+    void create_publicRoomWithPassword_denied() {
+
+        var request = new StudyRoomCreateRequest(
+                "공개방",
+                "비밀번호가 있으면 안 됨",
+                5,
+                StudyRoomVisibility.PUBLIC,
+                "MyRoom2026!"
+        );
+
+        assertThatThrownBy(() ->
+                service.create(ownerId, request)
+        ).isInstanceOf(ResponseStatusException.class);
+
+        verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("비공개방은 기존 가입 메서드로 비밀번호 없이 가입할 수 없다")
+    void join_privateRoom_withoutPassword_denied() {
+
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(room.getVisibility())
+                .thenReturn(StudyRoomVisibility.PRIVATE);
+
+        assertThatThrownBy(() ->
+                service.join(ROOM_ID, otherId)
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(403)
+        );
+
+        verify(roomMemberRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("비공개방은 올바른 비밀번호로 가입한다")
+    void join_privateRoom_correctPassword() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(room.getVisibility())
+                .thenReturn(StudyRoomVisibility.PRIVATE);
+
+        when(room.getPasswordHash())
+                .thenReturn("stored-hash");
+
+        when(passwordEncoder.matches(
+                "MyRoom2026!",
+                "stored-hash"
+        )).thenReturn(true);
+
+        // 가입 성공 후 Response DTO 생성에 필요한 값
+        when(room.getCapacity()).thenReturn(5);
+        when(room.getId()).thenReturn(ROOM_ID);
+        when(room.getOwner()).thenReturn(owner);
+        when(owner.getId()).thenReturn(ownerId);
+
+        when(roomMemberRepository.countByRoomId(ROOM_ID))
+                .thenReturn(1L);
+
+        // when
+        var response = service.join(
+                ROOM_ID,
+                otherId,
+                "MyRoom2026!"
+        );
+
+        // then
+        assertThat(response.memberCount()).isEqualTo(2L);
+
+        verify(passwordEncoder).matches(
+                "MyRoom2026!",
+                "stored-hash"
+        );
+
+        verify(roomMemberRepository)
+                .save(any(StudyRoomMember.class));
+        verify(joinAttemptLimiter)
+                .acquire(otherId, ROOM_ID);
+    }
+
+    @Test
+    @DisplayName("비공개방 비밀번호가 틀리면 가입을 거부한다")
+    void join_privateRoom_wrongPassword() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(room.getVisibility())
+                .thenReturn(StudyRoomVisibility.PRIVATE);
+
+        when(room.getPasswordHash())
+                .thenReturn("stored-hash");
+
+        when(passwordEncoder.matches(
+                "WrongPassword!",
+                "stored-hash"
+        )).thenReturn(false);
+
+        // when & then
+        assertThatThrownBy(() ->
+                service.join(
+                        ROOM_ID,
+                        otherId,
+                        "WrongPassword!"
+                )
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(403)
+        );
+
+        verify(passwordEncoder).matches(
+                "WrongPassword!",
+                "stored-hash"
+        );
+
+        verify(roomMemberRepository, never())
+                .save(any());
+    }
+
+    @Test
+    @DisplayName("비공개방은 비밀번호 없이 가입할 수 없다")
+    void join_privateRoom_missingPassword() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(room.getVisibility())
+                .thenReturn(StudyRoomVisibility.PRIVATE);
+
+        // when & then
+        assertThatThrownBy(() ->
+                service.join(
+                        ROOM_ID,
+                        otherId,
+                        null
+                )
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(403)
+        );
+
+        verifyNoInteractions(passwordEncoder);
+
+        verify(roomMemberRepository, never())
+                .save(any());
+    }
+
+    @Test
+    @DisplayName("공개방은 기존 가입 API를 그대로 사용한다")
+    void join_publicRoom_withoutPassword() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(room.getCapacity()).thenReturn(5);
+        when(room.getId()).thenReturn(ROOM_ID);
+        when(room.getOwner()).thenReturn(owner);
+        when(owner.getId()).thenReturn(ownerId);
+
+        when(roomMemberRepository.countByRoomId(ROOM_ID))
+                .thenReturn(1L);
+
+        // when: 기존 2개 인수 메서드
+        var response = service.join(
+                ROOM_ID,
+                otherId
+        );
+
+        // then
+        assertThat(response.memberCount()).isEqualTo(2L);
+
+        verifyNoInteractions(passwordEncoder);
+
+        verify(roomMemberRepository)
+                .save(any(StudyRoomMember.class));
+        verifyNoInteractions(joinAttemptLimiter);
+    }
+
+    @Test
+    @DisplayName("비공개방 가입 시도 제한 초과 시 429를 반환한다")
+    void join_privateRoom_rateLimited() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(room.getVisibility())
+                .thenReturn(StudyRoomVisibility.PRIVATE);
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.TOO_MANY_REQUESTS
+        )).when(joinAttemptLimiter)
+                .acquire(otherId, ROOM_ID);
+
+        // when & then
+        assertThatThrownBy(() ->
+                service.join(
+                        ROOM_ID,
+                        otherId,
+                        "MyRoom2026!"
+                )
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(429)
+        );
+
+        // 제한에 걸리면 BCrypt 검증조차 수행하지 않는다.
+        verifyNoInteractions(passwordEncoder);
+
+        // 가입 관계 역시 생성되지 않는다.
+        verify(roomMemberRepository, never())
+                .save(any());
+    }
+
+    @Test
+    @DisplayName("방장은 공개방을 비공개방으로 변경할 수 있다")
+    void changeVisibility_publicToPrivate_success() {
+
+        // given
+        StudyRoom actual = actualRoom(
+                StudyRoomVisibility.PUBLIC
+        );
+
+        when(roomRepository.findByIdForUpdate(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+
+        when(owner.getId()).thenReturn(ownerId);
+
+        when(passwordEncoder.encode("MyRoom2026!"))
+                .thenReturn("new-encoded-hash");
+
+        when(roomMemberRepository.countByRoomId(ROOM_ID))
+                .thenReturn(1L);
+
+        var request = new StudyRoomVisibilityChangeRequest(
+                StudyRoomVisibility.PRIVATE,
+                "MyRoom2026!"
+        );
+
+        // when
+        var response = service.changeVisibility(
+                ROOM_ID,
+                ownerId,
+                request
+        );
+
+        // then
+        assertThat(actual.isPrivate()).isTrue();
+
+        assertThat(actual.getPasswordHash())
+                .isEqualTo("new-encoded-hash");
+
+        assertThat(response.visibility())
+                .isEqualTo(StudyRoomVisibility.PRIVATE);
+
+        assertThat(response.passwordRequired()).isTrue();
+
+        verify(passwordEncoder)
+                .encode("MyRoom2026!");
+
+        // 기존 회원은 제거하지 않음
+        verify(roomMemberRepository, never())
+                .delete(any());
+    }
+
+    @Test
+    @DisplayName("방장은 비공개방을 공개방으로 변경할 수 있다")
+    void changeVisibility_privateToPublic_success() {
+
+        StudyRoom actual = actualRoom(
+                StudyRoomVisibility.PRIVATE
+        );
+
+        when(roomRepository.findByIdForUpdate(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+
+        when(owner.getId()).thenReturn(ownerId);
+
+        when(roomMemberRepository.countByRoomId(ROOM_ID))
+                .thenReturn(1L);
+
+        var request = new StudyRoomVisibilityChangeRequest(
+                StudyRoomVisibility.PUBLIC,
+                null
+        );
+
+        var response = service.changeVisibility(
+                ROOM_ID,
+                ownerId,
+                request
+        );
+
+        assertThat(actual.isPublic()).isTrue();
+
+        // 공개방으로 전환하면 비밀번호 해시 삭제
+        assertThat(actual.getPasswordHash()).isNull();
+
+        assertThat(response.passwordRequired()).isFalse();
+
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    @DisplayName("방장은 비공개방 비밀번호를 변경할 수 있다")
+    void changePassword_success() {
+
+        StudyRoom actual = actualRoom(
+                StudyRoomVisibility.PRIVATE
+        );
+
+        when(roomRepository.findByIdForUpdate(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+
+        when(owner.getId()).thenReturn(ownerId);
+
+        when(passwordEncoder.encode("NewRoom2026!"))
+                .thenReturn("new-password-hash");
+
+        var request = new StudyRoomPasswordChangeRequest(
+                "NewRoom2026!"
+        );
+
+        service.changePassword(
+                ROOM_ID,
+                ownerId,
+                request
+        );
+
+        assertThat(actual.getPasswordHash())
+                .isEqualTo("new-password-hash");
+
+        assertThat(actual.isPrivate()).isTrue();
+
+        verify(passwordEncoder)
+                .encode("NewRoom2026!");
+    }
+
+    @Test
+    @DisplayName("일반 회원은 공개 범위를 변경할 수 없다")
+    void changeVisibility_nonOwner_denied() {
+
+        StudyRoom actual = actualRoom(
+                StudyRoomVisibility.PUBLIC
+        );
+
+        when(roomRepository.findByIdForUpdate(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+
+        when(owner.getId()).thenReturn(ownerId);
+
+        var request = new StudyRoomVisibilityChangeRequest(
+                StudyRoomVisibility.PRIVATE,
+                "MyRoom2026!"
+        );
+
+        assertError(
+                ErrorCode.ROOM_OWNER_ONLY,
+                () -> service.changeVisibility(
+                        ROOM_ID,
+                        otherId,
+                        request
+                )
+        );
+
+        assertThat(actual.isPublic()).isTrue();
+
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    @DisplayName("밴된 회원은 비밀번호 검사 전 가입이 차단된다")
+    void join_bannedMember_denied() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        when(banRepository.existsByRoom_IdAndMember_Id(
+                ROOM_ID, otherId
+        )).thenReturn(true);
+
+        // when & then
+        assertThatThrownBy(() ->
+                service.join(
+                        ROOM_ID,
+                        otherId,
+                        "MyRoom2026!"
+                )
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(403)
+        );
+
+        // 밴된 회원은 비밀번호 검증조차 하지 않음
+        verifyNoInteractions(passwordEncoder);
+        verifyNoInteractions(joinAttemptLimiter);
+
+        // 가입 관계 저장 금지
+        verify(roomMemberRepository, never())
+                .save(any());
+    }
+
+    @Test
+    @DisplayName("다른 스터디룸에서 밴된 회원도 현재 방에는 가입할 수 있다")
+    void join_bannedInOtherRoom() {
+
+        // given
+        Member otherMember = mock(Member.class);
+
+        lockedMember(otherId, otherMember);
+        activeLockedRoom();
+
+        Long bannedRoomId = 99L;
+
+        // 테스트 회원은 99번 방에서만 밴된 상태
+        when(banRepository.existsByRoom_IdAndMember_Id(
+                anyLong(),
+                eq(otherId)
+        )).thenAnswer(invocation -> {
+
+            Long requestedRoomId =
+                    invocation.getArgument(0, Long.class);
+
+            return requestedRoomId.equals(bannedRoomId);
+        });
+
+        // 현재 가입할 방은 ROOM_ID = 1L
+        when(room.getCapacity())
+                .thenReturn(5);
+
+        when(room.getId())
+                .thenReturn(ROOM_ID);
+
+        when(room.getOwner())
+                .thenReturn(owner);
+
+        when(owner.getId())
+                .thenReturn(ownerId);
+
+        when(roomMemberRepository.countByRoomId(ROOM_ID))
+                .thenReturn(1L);
+
+        // when
+        var response = service.join(
+                ROOM_ID,
+                otherId
+        );
+
+        // then
+        assertThat(response.memberCount())
+                .isEqualTo(2L);
+
+        // 현재 방의 밴 기록만 조회해야 함
+        verify(banRepository)
+                .existsByRoom_IdAndMember_Id(
+                        ROOM_ID,
+                        otherId
+                );
+
+        // 정상 가입
+        verify(roomMemberRepository)
+                .save(any(StudyRoomMember.class));
+
+        // 공개방이므로 비밀번호 검증 불필요
+        verifyNoInteractions(passwordEncoder);
+        verifyNoInteractions(joinAttemptLimiter);
+    }
+
     private void lockedRoom() {
         when(roomRepository.findByIdForUpdate(ROOM_ID)).thenReturn(Optional.of(room));
     }
@@ -388,5 +1060,22 @@ class StudyRoomServiceTest {
         assertThatThrownBy(action::run)
                 .isInstanceOfSatisfying(BusinessException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(expected));
+    }
+
+    private StudyRoom actualRoom(
+            StudyRoomVisibility visibility
+    ) {
+        return StudyRoom.builder()
+                .owner(owner)
+                .name("테스트 스터디룸")
+                .description("공개 범위 변경 테스트")
+                .capacity(5)
+                .visibility(visibility)
+                .passwordHash(
+                        visibility == StudyRoomVisibility.PRIVATE
+                                ? "original-encoded-hash"
+                                : null
+                )
+                .build();
     }
 }

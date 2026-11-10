@@ -12,7 +12,9 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface StudyRoomRepository
         extends JpaRepository<StudyRoom, Long> {
@@ -29,6 +31,29 @@ public interface StudyRoomRepository
             WHERE r.id = :roomId
             """)
     Optional<StudyRoom> findByIdForUpdate(
+            @Param("roomId") Long roomId
+    );
+
+    @Query("""
+        SELECT r
+        FROM StudyRoom r
+        JOIN FETCH r.playbackItem item
+        WHERE r.id > :afterId
+          AND r.status = :status
+        ORDER BY r.id ASC
+        """)
+    List<StudyRoom> findPlaybackItemRoomsAfter(
+            @Param("afterId") Long afterId,
+            @Param("status") StudyRoomStatus status,
+            Pageable pageable
+    );
+
+    @Query("""
+        SELECT r.owner.id
+        FROM StudyRoom r
+        WHERE r.id = :roomId
+        """)
+    Optional<UUID> findOwnerIdForQueueStart(
             @Param("roomId") Long roomId
     );
 }

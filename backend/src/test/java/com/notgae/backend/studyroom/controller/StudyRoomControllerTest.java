@@ -205,4 +205,62 @@ class StudyRoomControllerTest {
         mockMvc.perform(get("/ws"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @DisplayName("비공개방 가입 비밀번호를 Service에 전달한다")
+    void join_privateRoom_passesPassword() throws Exception {
+
+        UUID memberId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        post("/api/study-rooms/3/join")
+                                .with(authentication(signedIn(memberId)))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                        {"password":"MyRoom2026!"}
+                        """)
+                )
+                .andExpect(status().isOk());
+
+        verify(studyRoomService).join(
+                3L,
+                memberId,
+                "MyRoom2026!"
+        );
+    }
+
+    @Test
+    @DisplayName("공개방은 요청 본문 없이 가입할 수 있다")
+    void join_publicRoom_withoutBody() throws Exception {
+
+        UUID memberId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        post("/api/study-rooms/3/join")
+                                .with(authentication(signedIn(memberId)))
+                )
+                .andExpect(status().isOk());
+
+        verify(studyRoomService).join(
+                3L,
+                memberId,
+                null
+        );
+    }
+
+
+    private UsernamePasswordAuthenticationToken signedIn(UUID memberId) {
+
+        CustomOAuth2User principal = new CustomOAuth2User(
+                memberId,
+                Map.of("sub", "test-user"),
+                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        return new UsernamePasswordAuthenticationToken(
+                principal,
+                "N/A",
+                principal.getAuthorities()
+        );
+    }
 }
