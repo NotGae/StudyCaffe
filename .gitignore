@@ -32,3 +32,8 @@ Thumbs.db
 # Separate prototype repository and local deployment bundle
 /paper-fold/
 /paper-fold-deploy.tar.gz
+
+# Local verification exports and runtime snapshots
+/exports/
+/frontend/openapi.*.runtime.json
+/frontend/*-qa.png
