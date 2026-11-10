@@ -1,4 +1,3 @@
-
 package com.notgae.backend.realtime.security;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
@@ -38,6 +37,25 @@ public class StompInboundGuard implements ChannelInterceptor {
             Pattern.compile(
                     "^/topic/rooms/([1-9][0-9]*)/study-status$"
             );
+    private static final Pattern ROOM_MEMBERS_TOPIC =
+            Pattern.compile(
+                    "^/topic/rooms/([1-9][0-9]*)/members$"
+            );
+    private static final Pattern ROOM_PLAYLIST_TOPIC =
+            Pattern.compile(
+                    "^/topic/rooms/([1-9][0-9]*)/playlist$"
+            );
+    private static final Pattern ROOM_WATCH_SETTINGS_TOPIC =
+            Pattern.compile(
+                    "^/topic/rooms/([1-9][0-9]*)/watch-settings$"
+            );
+    private static final Pattern ROOM_PLAYBACK_TOPIC =
+            Pattern.compile(
+                    "^/topic/rooms/([1-9][0-9]*)/playback$"
+            );
+
+    private static final Pattern ROOM_AUTO_PLAYBACK_TOPIC =
+            Pattern.compile("^/topic/rooms/([1-9][0-9]*)/auto-playback$");
 
     private final StudyRoomAuthorizationService authorizationService;
 
@@ -86,6 +104,21 @@ public class StompInboundGuard implements ChannelInterceptor {
                 Matcher studyStatusMatcher =
                         ROOM_STUDY_STATUS_TOPIC.matcher(destination);
 
+                Matcher membersMatcher =
+                        ROOM_MEMBERS_TOPIC.matcher(destination);
+
+                Matcher playlistMatcher =
+                        ROOM_PLAYLIST_TOPIC.matcher(destination);
+
+                Matcher watchSettingsMatcher =
+                        ROOM_WATCH_SETTINGS_TOPIC.matcher(destination);
+
+                Matcher playbackMatcher =
+                        ROOM_PLAYBACK_TOPIC.matcher(destination);
+
+                Matcher autoPlaybackMatcher =
+                        ROOM_AUTO_PLAYBACK_TOPIC.matcher(destination);
+
                 String roomIdValue;
 
                 if (chatMatcher.matches()) {
@@ -96,6 +129,21 @@ public class StompInboundGuard implements ChannelInterceptor {
 
                 } else if (studyStatusMatcher.matches()) {
                     roomIdValue = studyStatusMatcher.group(1);
+
+                } else if (membersMatcher.matches()) {
+                    roomIdValue = membersMatcher.group(1);
+
+                } else if (playlistMatcher.matches()) {
+                    roomIdValue = playlistMatcher.group(1);
+
+                } else if (watchSettingsMatcher.matches()) {
+                    roomIdValue = watchSettingsMatcher.group(1);
+
+                } else if (playbackMatcher.matches()) {
+                    roomIdValue = playbackMatcher.group(1);
+
+                } else if (autoPlaybackMatcher.matches()) {
+                    roomIdValue = autoPlaybackMatcher.group(1);
 
                 } else {
                     throw denied();

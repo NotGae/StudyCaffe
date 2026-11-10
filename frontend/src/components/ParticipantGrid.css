@@ -1,0 +1,26 @@
+.participant-panel{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:24px;min-width:0}
+.participant-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.participant-heading h2{font-size:18px;margin:0}
+.participant-summary,.participant-footnote{font-size:12px;color:var(--text-muted);margin:12px 0}
+.participant-footnote{border-top:1px solid var(--border);padding-top:12px;margin-bottom:0}
+.participant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px;max-height:65vh;overflow:auto;padding:4px;align-items:stretch}
+.participant-card{min-width:0;text-align:center;border:1px solid var(--border);border-radius:16px;padding:12px;background:var(--surface-soft);overflow:hidden}
+.participant-card.is-me{border-color:var(--brand)}
+.participant-avatar{display:inline-grid;place-items:center;width:56px;height:56px;border-radius:50%;overflow:hidden;background:var(--surface);color:var(--brand);font-weight:700;font-size:23px;margin:10px 0}
+.participant-avatar img{width:100%;height:100%;object-fit:cover}
+.participant-name{font-size:14px;font-weight:650;overflow-wrap:anywhere;line-height:1.5}
+.participant-badges{display:flex;justify-content:center;gap:6px;min-height:25px;margin:5px 0}
+.participant-online{font-size:11px;color:var(--success);margin:5px 0}
+.participant-card .member-study-status{justify-content:center;margin-left:0!important;font-size:12px}
+.participant-card>.text-body-secondary{margin-left:0!important;font-size:12px;overflow-wrap:anywhere}
+.participant-bubble-slot{height:54px;min-width:0}
+.participant-bubble{overflow:hidden;padding:6px 10px;border-radius:12px;background:var(--surface);color:var(--text);font-size:13px;animation:participant-bubble-in .15s ease-out}
+.participant-bubble>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;line-height:21px;max-height:42px}
+@keyframes participant-bubble-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:767px){.participant-panel{padding:16px}.participant-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:60vh}.participant-card{padding:8px}.participant-heading h2{font-size:16px}}
+@media(max-width:340px){.participant-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.participant-bubble{animation:none}}
+
+.participant-actions{margin-top:10px;font-size:12px}
+.participant-actions summary{cursor:pointer;padding:4px}
+.participant-actions button{margin-top:6px}

@@ -75,14 +75,16 @@ export function timedStudySeconds(value: TimedStudyStatus, now: number) {
 export function createRoomStudyStatus(roomId: number, changed: (state: RoomStudyStatusState) => void,
   denied: () => void, fetchSnapshot = getRoomStudyStatus, now = () => performance.now()) {
   let state = emptyRoomStudyStatus();
+  let refreshQueued = false;
   let stopped = false;
   let started = false;
   // Retain only the latest received event per member during a request.
   let buffered = new Map<string, TimedStudyStatus>();
   const abort = new AbortController();
   const emit = () => changed({ ...state });
-  async function refresh() {
-    if (stopped || !started || state.loading) return;
+  async function refresh(force = false) {
+    if (stopped || !started) return;
+    if (state.loading) { if (force) refreshQueued = true; return; }
     // After initialization, events received before this request are superseded by its snapshot.
     if (state.initialized) buffered = new Map();
     state = { ...state, loading: true, error: "" }; emit();
@@ -108,6 +110,8 @@ export function createRoomStudyStatus(roomId: number, changed: (state: RoomStudy
       }
       emit();
       if (forbidden) denied();
+    } finally {
+      if (refreshQueued && !stopped) { refreshQueued = false; void refresh(); }
     }
   }
   return {

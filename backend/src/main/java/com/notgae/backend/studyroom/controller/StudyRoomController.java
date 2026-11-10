@@ -94,13 +94,24 @@ public class StudyRoomController {
     @PostMapping("/{roomId}/join")
     public ResponseEntity<StudyRoomResponse> join(
             @AuthenticationPrincipal CustomOAuth2User principal,
-            @PathVariable Long roomId
+            @PathVariable Long roomId,
+            @Valid @RequestBody(required = false) StudyRoomJoinRequest request
     ) {
         UUID memberId = principal.getMemberId();
 
-        return ResponseEntity.ok(
-                studyRoomService.join(roomId, memberId)
-        );
+        String password =
+                request == null
+                        ? null
+                        : request.password();
+
+        StudyRoomResponse response =
+                studyRoomService.join(
+                        roomId,
+                        memberId,
+                        password
+                );
+
+        return ResponseEntity.ok(response);
     }
 
     // ============================
@@ -173,5 +184,56 @@ public class StudyRoomController {
         return ResponseEntity.ok(
                 studyRoomService.getMyRoom(memberId)
         );
+    }
+
+    @Operation(summary = "스터디룸 공개 범위 변경")
+    @PatchMapping("/{roomId}/visibility")
+    public ResponseEntity<StudyRoomResponse> changeVisibility(
+
+            @AuthenticationPrincipal
+            CustomOAuth2User authentication,
+
+            @PathVariable
+            Long roomId,
+
+            @Valid @RequestBody
+            StudyRoomVisibilityChangeRequest request
+    ) {
+
+        UUID memberId = authentication.getMemberId();
+
+        StudyRoomResponse response =
+                studyRoomService.changeVisibility(
+                        roomId,
+                        memberId,
+                        request
+                );
+
+        return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "스터디룸 비밀번호 변경")
+    @PatchMapping("/{roomId}/password")
+    public ResponseEntity<Void> changePassword(
+
+            @AuthenticationPrincipal
+            CustomOAuth2User authentication,
+
+            @PathVariable
+            Long roomId,
+
+            @Valid @RequestBody
+            StudyRoomPasswordChangeRequest request
+    ) {
+
+        UUID memberId = authentication.getMemberId();
+
+        studyRoomService.changePassword(
+                roomId,
+                memberId,
+                request
+        );
+
+        return ResponseEntity.noContent().build();
     }
 }

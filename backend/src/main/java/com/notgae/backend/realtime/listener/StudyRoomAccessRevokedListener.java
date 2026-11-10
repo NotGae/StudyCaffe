@@ -1,5 +1,6 @@
-package com.notgae.backend.realtime.event;
+package com.notgae.backend.realtime.listener;
 
+import com.notgae.backend.realtime.event.StudyRoomAccessRevokedEvent;
 import com.notgae.backend.realtime.session.WebSocketSessionRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;

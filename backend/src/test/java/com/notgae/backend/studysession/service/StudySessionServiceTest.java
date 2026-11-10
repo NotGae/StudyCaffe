@@ -88,7 +88,11 @@ class StudySessionServiceTest {
     }
 
     private void stubOwnedSession(StudySession session) {
-        when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(memberRepository.findByIdForUpdate(MEMBER_ID))
+                .thenReturn(Optional.of(member));
+
+        when(sessionRepository.findById(SESSION_ID))
+                .thenReturn(Optional.of(session));
     }
 
     private void assertError(ErrorCode code, Runnable action) {
@@ -254,11 +258,29 @@ class StudySessionServiceTest {
     @Test
     @DisplayName("다른 회원의 공부 세션은 조작할 수 없다")
     void pause_notOwner() {
-        StudySession session = newSession();
-        stubOwnedSession(session);
 
-        assertError(ErrorCode.SESSION_ACCESS_DENIED,
-                () -> service.pause(SESSION_ID, OTHER_ID));
+        // given
+        StudySession session = newSession();
+
+        Member otherMember = mock(Member.class);
+
+        // 실제 요청자는 OTHER_ID이므로 해당 회원 잠금 설정
+        when(memberRepository.findByIdForUpdate(OTHER_ID))
+                .thenReturn(Optional.of(otherMember));
+
+        // 다른 회원이 소유한 공부 세션 조회
+        when(sessionRepository.findById(SESSION_ID))
+                .thenReturn(Optional.of(session));
+
+        // when & then
+        assertError(
+                ErrorCode.SESSION_ACCESS_DENIED,
+                () -> service.pause(SESSION_ID, OTHER_ID)
+        );
+
+        // 권한 검증 실패 후 세션 상태는 변경되지 않아야 함
+        assertThat(session.getStatus())
+                .isEqualTo(StudySessionStatus.STUDYING);
     }
 
     @Test

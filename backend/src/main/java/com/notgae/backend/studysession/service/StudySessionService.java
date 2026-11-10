@@ -170,13 +170,33 @@ public class StudySessionService {
         );
     }
 
-    private StudySession getOwnedSession(Long sessionId, UUID memberId) {
-        StudySession session = sessionRepository.findById(sessionId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.SESSION_NOT_FOUND));
+    private StudySession getOwnedSession(
+            Long sessionId,
+            UUID memberId
+    ) {
+
+        // 기존 강퇴/가입/탈퇴와 동일한 회원 행 잠금
+        memberRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() ->
+                        new BusinessException(
+                                ErrorCode.MEMBER_NOT_FOUND
+                        )
+                );
+
+        StudySession session = sessionRepository
+                .findById(sessionId)
+                .orElseThrow(() ->
+                        new BusinessException(
+                                ErrorCode.SESSION_NOT_FOUND
+                        )
+                );
 
         if (!session.getMember().getId().equals(memberId)) {
-            throw new BusinessException(ErrorCode.SESSION_ACCESS_DENIED);
+            throw new BusinessException(
+                    ErrorCode.SESSION_ACCESS_DENIED
+            );
         }
+
         return session;
     }
 

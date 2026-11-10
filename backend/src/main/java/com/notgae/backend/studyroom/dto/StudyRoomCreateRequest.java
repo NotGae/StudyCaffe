@@ -1,5 +1,7 @@
 package com.notgae.backend.studyroom.dto;
 
+import com.notgae.backend.studyroom.domain.StudyRoomVisibility;
+
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +18,17 @@ public record StudyRoomCreateRequest(
 
         @Min(2)
         @Max(50)
-        Integer capacity
+        Integer capacity,
+
+        StudyRoomVisibility visibility,
+
+        String password
 ) {
+        public StudyRoomCreateRequest(
+                String name,
+                String description,
+                Integer capacity
+        ) {
+                this(name, description, capacity, null, null);
+        }
 }

@@ -1,3 +1,5 @@
+import { RoomVisibilityBadge } from "../components/RoomVisibilityBadge";
+import { requiresRoomPassword, isRoomAvailable } from "../services/studyRooms";
 import { useState } from "react";
 import { Link, useLoaderData, useSearchParams, useRouteLoaderData } from "react-router-dom";
 import type { RoomPage } from "../services/studyRooms";
@@ -9,15 +11,16 @@ export default function RoomListPage() {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const myRoom = membership.status === "ready" ? membership.roomId : null;
-  const visible = page.content.filter(r => r.status === "ACTIVE" && r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) && (filter === "available" ? r.memberCount < r.capacity : filter === "mine" ? r.id === myRoom : true));
+  const visible = page.content.filter(r => r.status === "ACTIVE" && r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) && (filter === "available" ? isRoomAvailable(r) : filter === "mine" ? r.id === myRoom : true));
   return <section className="page-container"><div className="page-heading"><div><p className="eyebrow">FIND YOUR FOCUS</p><h1>나에게 맞는 스터디룸 찾기</h1><p className="text-body-secondary">함께 머물고, 각자의 목표에 집중해요.</p></div><Link className="btn btn-primary" to={authStatus === "anonymous" ? "/login" : "/study-rooms/new"}>＋ 새 스터디룸</Link></div>
     {params.get("roomExit") === "success" && <p className="alert alert-success" role="status">탈퇴가 완료되었습니다. 공부 기록은 유지됩니다.</p>}
+    {params.get("roomExit") === "revoked" && <p className="alert alert-info" role="status">이 방의 소속이 해제되어 방 화면을 나왔습니다. 차단된 경우 이 방에 재가입할 수 없습니다.</p>}
     {myRoom && <div className="membership-note">현재 스터디룸 #{myRoom}에 참여하고 있어요. <Link to={`/study-rooms/${myRoom}`}>내 방으로 돌아가기 →</Link></div>}
     <div className="room-filters"><label className="search-field"><span>방 이름 검색</span><input className="form-control" type="search" placeholder="어떤 공간을 찾고 있나요?" value={query} onChange={e => setQuery(e.target.value)} /></label><div className="segmented" aria-label="현재 페이지 필터">{[{ id: "all", label: "모두" }, { id: "available", label: "참여 가능" }, { id: "mine", label: "내가 참여 중" }].map(f => <button key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}</div></div>
     <p className="small text-body-secondary">검색과 필터는 현재 불러온 페이지에만 적용됩니다. · 전체 {page.totalElements}개</p>
     {visible.length === 0 ? <div className="empty-state"><span className="empty-symbol">▦</span><h2>조건에 맞는 스터디룸이 없어요</h2><p>검색 조건을 바꾸거나 새로운 공간을 만들어 보세요.</p><Link className="btn btn-outline-primary" to="/study-rooms/new">스터디룸 만들기</Link></div> : <div className="room-grid">{visible.map((room, index) => <article className="room-card" key={room.id}>
       <div className={`room-card-art art-${index % 3}`} aria-hidden="true"><span className="desk-book"/><span className="desk-cup"/><span className="desk-lamp"/><span className="desk-line"/></div>
-      <div className="room-card-body"><div className="room-card-meta"><span>{room.id === myRoom ? "나의 스터디룸" : "스터디룸"}</span><span>{room.memberCount >= room.capacity ? "정원 마감" : "참여 가능"}</span></div><h2><Link to={`/study-rooms/${room.id}`}>{room.name}</Link></h2><p className="room-description">{room.description || "함께 조용히 집중하는 공간입니다."}</p><div className="capacity-track" aria-hidden="true"><span style={{ width: `${Math.min(100, room.memberCount / room.capacity * 100)}%` }}/></div><div className="room-card-bottom"><span>가입 {room.memberCount}<span className="text-body-secondary"> / {room.capacity}명</span></span><Link to={`/study-rooms/${room.id}`}>{room.id === myRoom ? "입장하기" : "방 살펴보기"} ↗</Link></div></div>
+      <div className="room-card-body"><div className="room-card-meta"><span>{room.id === myRoom ? "나의 스터디룸" : "스터디룸"}</span><span>{room.memberCount >= room.capacity ? "정원 마감" : requiresRoomPassword(room) ? "비밀번호로 참여" : "참여 가능"}</span></div><RoomVisibilityBadge room={room}/><h2><Link to={`/study-rooms/${room.id}`}>{room.name}</Link></h2><p className="room-description">{room.description || "함께 조용히 집중하는 공간입니다."}</p><div className="capacity-track" aria-hidden="true"><span style={{ width: `${Math.min(100, room.memberCount / room.capacity * 100)}%` }}/></div><div className="room-card-bottom"><span>가입 {room.memberCount}<span className="text-body-secondary"> / {room.capacity}명</span></span><Link to={`/study-rooms/${room.id}`}>{room.id === myRoom ? "입장하기" : "방 살펴보기"} ↗</Link></div></div>
     </article>)}</div>}
     <nav className="pagination-bar" aria-label="스터디룸 페이지"><button className="btn btn-outline-secondary" disabled={page.first} onClick={() => setParams({ page: String(page.number - 1) })}>이전</button><span>{page.number + 1} / {Math.max(1, page.totalPages)}</span><button className="btn btn-outline-secondary" disabled={page.last} onClick={() => setParams({ page: String(page.number + 1) })}>다음</button></nav>
   </section>;

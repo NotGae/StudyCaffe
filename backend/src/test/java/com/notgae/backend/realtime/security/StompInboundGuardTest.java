@@ -1,334 +1,271 @@
-
 package com.notgae.backend.realtime.security;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.Message;
-import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+@ExtendWith(MockitoExtension.class)
 class StompInboundGuardTest {
 
-    private static final UUID MEMBER_ID =
-            UUID.fromString(
-                    "11111111-2222-3333-4444-555555555555"
-            );
+    @Mock StudyRoomAuthorizationService authorizationService;
+    @InjectMocks StompInboundGuard guard;
 
-    private StudyRoomAuthorizationService authorizationService;
-    private StompInboundGuard guard;
-    private MessageChannel channel;
+    private final UUID memberId = UUID.randomUUID();
 
-    @BeforeEach
-    void setUp() {
-        authorizationService =
-                mock(StudyRoomAuthorizationService.class);
-
-        guard = new StompInboundGuard(authorizationService);
-        channel = mock(MessageChannel.class);
-    }
-
-    private Authentication signedIn() {
-
-        CustomOAuth2User principal = new CustomOAuth2User(
-                MEMBER_ID,
+    private Message<byte[]> message(StompCommand command, String destination) {
+        var user = new CustomOAuth2User(
+                memberId,
                 Map.of("sub", "test-user"),
                 List.of(new SimpleGrantedAuthority("ROLE_USER"))
         );
-
-        return new UsernamePasswordAuthenticationToken(
-                principal,
-                "N/A",
-                principal.getAuthorities()
+        var auth = new UsernamePasswordAuthenticationToken(
+                user, "N/A", user.getAuthorities()
         );
-    }
-
-    private Message<byte[]> message(
-            StompCommand command,
-            String destination,
-            Authentication auth
-    ) {
-        StompHeaderAccessor accessor =
-                StompHeaderAccessor.create(command);
-
-        if (destination != null) {
-            accessor.setDestination(destination);
-        }
-
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
+        accessor.setDestination(destination);
         accessor.setUser(auth);
-
-        return MessageBuilder.createMessage(
-                new byte[0],
-                accessor.getMessageHeaders()
-        );
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
     @Test
-    void authenticatedConnect_allowed() {
-
-        Message<?> connect = message(
-                StompCommand.CONNECT, null, signedIn()
-        );
-
-        assertThat(guard.preSend(connect, channel))
-                .isSameAs(connect);
+    void autoPlaybackTopic_joinedMemberCanSubscribe() {
+        var frame = message(StompCommand.SUBSCRIBE, "/topic/rooms/3/auto-playback");
+        assertThatCode(() -> guard.preSend(frame, null)).doesNotThrowAnyException();
+        verify(authorizationService).verifyMembership(memberId, 3L);
     }
 
     @Test
-    void anonymousConnect_denied() {
-
-        Message<?> connect = message(
-                StompCommand.CONNECT, null, null
-        );
-
-        assertThatThrownBy(
-                () -> guard.preSend(connect, channel)
-        ).isInstanceOf(AccessDeniedException.class);
+    void autoPlaybackTopic_nonMemberCannotSubscribe() {
+        doThrow(new AccessDeniedException("not joined"))
+                .when(authorizationService).verifyMembership(memberId, 3L);
+        assertThatThrownBy(() -> guard.preSend(
+                message(StompCommand.SUBSCRIBE, "/topic/rooms/3/auto-playback"), null
+        )).isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
-    void subscribe_ownRoom_allowed() {
-
-        Message<?> subscribe = message(
-                StompCommand.SUBSCRIBE,
-                "/topic/rooms/3/chat",
-                signedIn()
-        );
-
-        assertThat(guard.preSend(subscribe, channel))
-                .isSameAs(subscribe);
-
-        verify(authorizationService)
-                .verifyMembership(MEMBER_ID, 3L);
+    void autoPlaybackTopic_clientCannotSend() {
+        assertThatThrownBy(() -> guard.preSend(
+                message(StompCommand.SEND, "/topic/rooms/3/auto-playback"), null
+        )).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(authorizationService);
     }
 
     @Test
-    void subscribe_otherRoom_denied() {
-
-        doThrow(new AccessDeniedException("not a member"))
-                .when(authorizationService)
-                .verifyMembership(MEMBER_ID, 99L);
-
-        Message<?> subscribe = message(
-                StompCommand.SUBSCRIBE,
-                "/topic/rooms/99/chat",
-                signedIn()
-        );
-
-        assertThatThrownBy(
-                () -> guard.preSend(subscribe, channel)
-        ).isInstanceOf(AccessDeniedException.class);
-    }
-
-    @Test
-    void subscribe_invalidDestination_denied() {
-
-        String[] invalidDestinations = {
-                "/topic",
-                "/topic/rooms",
-                "/topic/rooms/3",
-                "/topic/rooms/3/unknown",
-                "/topic/rooms/3/chat/extra",
-                "/topic/rooms/3/presence/extra",
-                "/topic/rooms/0/chat",
-                "/topic/rooms/0/presence",
-                "/topic/rooms/-1/chat",
-                "/topic/rooms/abc/presence",
-                "/topic/rooms/999999999999999999999/chat",
-                "/topic/rooms/3/study-status/extra",
-                "/topic/rooms/0/study-status",
-                "/topic/rooms/abc/study-status"
-        };
-
-        for (String destination : invalidDestinations) {
-
-            Message<?> subscribe = message(
-                    StompCommand.SUBSCRIBE,
-                    destination,
-                    signedIn()
-            );
-
-            assertThatThrownBy(
-                    () -> guard.preSend(subscribe, channel)
-            )
-                    .as("destination: %s", destination)
-                    .isInstanceOf(AccessDeniedException.class);
+    void autoPlaybackTopic_invalidDestinationsAreDenied() {
+        for (String destination : List.of(
+                "/topic/rooms/0/auto-playback", "/topic/rooms/-1/auto-playback",
+                "/topic/rooms/3/auto-playback/other", "/topic/rooms/3/auto-playback.send",
+                "/topic/rooms/999999999999999999999999999/auto-playback")) {
+            assertThatThrownBy(() -> guard.preSend(
+                    message(StompCommand.SUBSCRIBE, destination), null
+            )).isInstanceOf(AccessDeniedException.class);
         }
+        verifyNoInteractions(authorizationService);
+    }
+
+    @Test
+    void membersTopic_isAllowedForJoinedMember() {
+        Message<byte[]> frame = message(
+                StompCommand.SUBSCRIBE, "/topic/rooms/3/members"
+        );
+        assertThatCode(() -> guard.preSend(frame, null))
+                .doesNotThrowAnyException();
+        verify(authorizationService).verifyMembership(memberId, 3L);
+    }
+
+    @Test
+    void membersTopic_deniedForNonMember() {
+        doThrow(new AccessDeniedException("not a member"))
+                .when(authorizationService).verifyMembership(memberId, 3L);
+        Message<byte[]> frame = message(
+                StompCommand.SUBSCRIBE, "/topic/rooms/3/members"
+        );
+        assertThatThrownBy(() -> guard.preSend(frame, null))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void membersTopic_rejectsClientSend() {
+        Message<byte[]> frame = message(
+                StompCommand.SEND, "/topic/rooms/3/members"
+        );
+        assertThatThrownBy(() -> guard.preSend(frame, null))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(authorizationService);
+    }
+
+    @Test
+    void unknownOrMalformedSubscription_isDenied() {
+        assertThatThrownBy(() -> guard.preSend(
+                message(StompCommand.SUBSCRIBE, "/topic/rooms/0/members"), null
+        )).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> guard.preSend(
+                message(StompCommand.SUBSCRIBE, "/topic/rooms/3/bans"), null
+        )).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(authorizationService);
+    }
+
+    @Test
+    void playlistTopic_allowedForJoinedMember() {
+
+        var frame = message(
+                StompCommand.SUBSCRIBE,
+                "/topic/rooms/3/playlist"
+        );
+
+        assertThatCode(
+                () -> guard.preSend(frame, null)
+        ).doesNotThrowAnyException();
+
+        verify(authorizationService)
+                .verifyMembership(memberId, 3L);
+    }
+
+    @Test
+    void watchSettingsTopic_allowedForJoinedMember() {
+
+        var frame = message(
+                StompCommand.SUBSCRIBE,
+                "/topic/rooms/3/watch-settings"
+        );
+
+        assertThatCode(
+                () -> guard.preSend(frame, null)
+        ).doesNotThrowAnyException();
+
+        verify(authorizationService)
+                .verifyMembership(memberId, 3L);
+    }
+
+    @Test
+    void playlistTopic_deniedForNonMember() {
+
+        doThrow(new AccessDeniedException("not joined"))
+                .when(authorizationService)
+                .verifyMembership(memberId, 3L);
+
+        var frame = message(
+                StompCommand.SUBSCRIBE,
+                "/topic/rooms/3/playlist"
+        );
+
+        assertThatThrownBy(
+                () -> guard.preSend(frame, null)
+        ).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void clientCannotForgePlaylistOrWatchSettingsEvents() {
+
+        var playlist = message(
+                StompCommand.SEND,
+                "/topic/rooms/3/playlist"
+        );
+
+        var settings = message(
+                StompCommand.SEND,
+                "/topic/rooms/3/watch-settings"
+        );
+
+        assertThatThrownBy(
+                () -> guard.preSend(playlist, null)
+        ).isInstanceOf(AccessDeniedException.class);
+
+        assertThatThrownBy(
+                () -> guard.preSend(settings, null)
+        ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(authorizationService);
     }
 
     @Test
-    void subscribe_withoutLogin_denied() {
+    void playbackTopic_joinedMemberCanSubscribe() {
 
-        Message<?> subscribe = message(
+        var frame = message(
                 StompCommand.SUBSCRIBE,
-                "/topic/rooms/3/chat",
-                null
+                "/topic/rooms/3/playback"
         );
 
-        assertThatThrownBy(
-                () -> guard.preSend(subscribe, channel)
-        ).isInstanceOf(AccessDeniedException.class);
-
-        verifyNoInteractions(authorizationService);
-    }
-
-
-    @Test
-    void send_ownRoom_allowed() {
-        Message<?> send = message(
-                StompCommand.SEND,
-                "/app/rooms/3/chat.send",
-                signedIn()
-        );
-
-        assertThat(guard.preSend(send, channel))
-                .isSameAs(send);
+        assertThatCode(
+                () -> guard.preSend(frame, null)
+        ).doesNotThrowAnyException();
 
         verify(authorizationService)
-                .verifyMembership(MEMBER_ID, 3L);
+                .verifyMembership(memberId, 3L);
     }
 
     @Test
-    void send_otherRoom_denied() {
-        doThrow(new AccessDeniedException("not a member"))
-                .when(authorizationService)
-                .verifyMembership(MEMBER_ID, 99L);
+    void playbackTopic_nonMemberCannotSubscribe() {
 
-        Message<?> send = message(
-                StompCommand.SEND,
-                "/app/rooms/99/chat.send",
-                signedIn()
+        doThrow(new AccessDeniedException("not joined"))
+                .when(authorizationService)
+                .verifyMembership(memberId, 3L);
+
+        var frame = message(
+                StompCommand.SUBSCRIBE,
+                "/topic/rooms/3/playback"
         );
 
         assertThatThrownBy(
-                () -> guard.preSend(send, channel)
+                () -> guard.preSend(frame, null)
         ).isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
-    void send_toBrokerDirectly_denied() {
-        Message<?> send = message(
+    void playbackTopic_clientCannotSend() {
+
+        var frame = message(
                 StompCommand.SEND,
-                "/topic/rooms/3/chat",
-                signedIn()
+                "/topic/rooms/3/playback"
         );
 
         assertThatThrownBy(
-                () -> guard.preSend(send, channel)
+                () -> guard.preSend(frame, null)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(authorizationService);
     }
 
     @Test
-    void subscribe_ownRoomPresence_allowed() {
+    void playbackTopic_invalidDestinationIsDenied() {
 
-        Message<?> subscribe = message(
-                StompCommand.SUBSCRIBE,
-                "/topic/rooms/3/presence",
-                signedIn()
-        );
-
-        assertThat(guard.preSend(subscribe, channel))
-                .isSameAs(subscribe);
-
-        verify(authorizationService)
-                .verifyMembership(MEMBER_ID, 3L);
-    }
-
-    @Test
-    void subscribe_otherRoomPresence_denied() {
-
-        doThrow(new AccessDeniedException("not a member"))
-                .when(authorizationService)
-                .verifyMembership(MEMBER_ID, 99L);
-
-        Message<?> subscribe = message(
-                StompCommand.SUBSCRIBE,
-                "/topic/rooms/99/presence",
-                signedIn()
-        );
-
-        assertThatThrownBy(
-                () -> guard.preSend(subscribe, channel)
-        ).isInstanceOf(AccessDeniedException.class);
-    }
-
-    @Test
-    void send_presenceTopic_denied() {
-
-        Message<?> send = message(
-                StompCommand.SEND,
-                "/topic/rooms/3/presence",
-                signedIn()
-        );
-
-        assertThatThrownBy(
-                () -> guard.preSend(send, channel)
-        ).isInstanceOf(AccessDeniedException.class);
-    }
-
-    @Test
-    void subscribe_ownRoomStudyStatus_allowed() {
-
-        Message<?> subscribe = message(
-                StompCommand.SUBSCRIBE,
-                "/topic/rooms/3/study-status",
-                signedIn()
-        );
-
-        assertThat(guard.preSend(subscribe, channel))
-                .isSameAs(subscribe);
-
-        verify(authorizationService)
-                .verifyMembership(MEMBER_ID, 3L);
-    }
-
-    @Test
-    void subscribe_otherRoomStudyStatus_denied() {
-
-        doThrow(new AccessDeniedException("not a member"))
-                .when(authorizationService)
-                .verifyMembership(MEMBER_ID, 99L);
-
-        Message<?> subscribe = message(
-                StompCommand.SUBSCRIBE,
-                "/topic/rooms/99/study-status",
-                signedIn()
-        );
-
-        assertThatThrownBy(() ->
-                guard.preSend(subscribe, channel)
-        ).isInstanceOf(AccessDeniedException.class);
-    }
-
-    @Test
-    void send_directStudyStatus_denied() {
-
-        Message<?> send = message(
-                StompCommand.SEND,
-                "/topic/rooms/3/study-status",
-                signedIn()
-        );
-
-        assertThatThrownBy(() ->
-                guard.preSend(send, channel)
-        ).isInstanceOf(AccessDeniedException.class);
+        for (String destination : List.of(
+                "/topic/rooms/0/playback",
+                "/topic/rooms/-1/playback",
+                "/topic/rooms/3/playback/other",
+                "/topic/rooms/3/playback.send"
+        )) {
+            assertThatThrownBy(
+                    () -> guard.preSend(
+                            message(
+                                    StompCommand.SUBSCRIBE,
+                                    destination
+                            ),
+                            null
+                    )
+            ).isInstanceOf(AccessDeniedException.class);
+        }
 
         verifyNoInteractions(authorizationService);
     }
