@@ -1,3 +1,9 @@
+import { createRoomAutoPlayback } from "./roomAutoPlayback.ts";
+import type { AutoPlaybackState, AutoPlaybackSnapshot, AutoPlaybackAction } from "./roomAutoPlayback.ts";
+import { createRoomPlayback } from "./roomPlayback.ts";
+import type { PlaybackState, PlaybackSnapshot } from "./roomPlayback.ts";
+import { createRoomPlaylist } from "./roomPlaylist.ts";
+import type { PlaylistState } from "./roomPlaylist.ts";
 import { Client } from "@stomp/stompjs";
 import type { StompSubscription } from "@stomp/stompjs";
 import { createRoomPresence } from "./studyRoomPresence.ts";
@@ -41,6 +47,10 @@ export function createChat(roomId: number, memberId: string, callbacks: {
   message: (message: ChatMessage) => void;
   presence?: (state: PresenceState) => void;
   studyStatus?: (state: RoomStudyStatusState) => void;
+  refreshRoster?: () => void;
+  playlist?: (state: PlaylistState) => void;
+  playback?: (state: PlaybackState) => void;
+  autoPlayback?: (state: AutoPlaybackState) => void;
   status: (status: ChatStatus, reason?: string, retryable?: boolean) => void;
 }, dependencies = {
   makeClient: () => new Client(),
@@ -61,9 +71,15 @@ export function createChat(roomId: number, memberId: string, callbacks: {
     () => fail("온라인 상태 조회 권한을 확인하지 못했습니다. 로그인과 소속 방을 확인해 주세요.")) : null;
   const studyStatus = callbacks.studyStatus ? createRoomStudyStatus(roomId, callbacks.studyStatus,
     () => fail("공부 상태 조회 권한을 확인하지 못했습니다. 로그인과 소속 방을 확인해 주세요.")) : null;
+  const playlist = callbacks.playlist ? createRoomPlaylist(roomId, callbacks.playlist,
+    () => fail("재생목록 조회 권한을 확인하지 못했습니다.", true)) : null;
+  const playback = callbacks.playback ? createRoomPlayback(roomId, callbacks.playback,
+    () => fail("재생 상태 조회 권한을 확인하지 못했습니다.", true)) : null;
+  const autoPlayback = callbacks.autoPlayback ? createRoomAutoPlayback(roomId, callbacks.autoPlayback,
+    () => fail("자동재생 상태 조회 권한을 확인하지 못했습니다.", true)) : null;
   const stop = () => {
     if (stopped) return closing;
-    stopped = true; ready = false; abort.abort(); presence?.dispose(); studyStatus?.dispose();
+    stopped = true; ready = false; abort.abort(); presence?.dispose(); studyStatus?.dispose(); playlist?.dispose(); playback?.dispose(); autoPlayback?.dispose();
     for (const subscription of subscriptions.splice(0)) {
       try { subscription?.unsubscribe(); } catch { /* Socket may already be closed. */ }
     }
@@ -81,6 +97,18 @@ export function createChat(roomId: number, memberId: string, callbacks: {
     connectHeaders: {}, debug: () => {}, heartbeatIncoming: 10000, heartbeatOutgoing: 10000,
     onConnect: () => {
       if (stopped) return;
+      if (callbacks.refreshRoster) subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/members`, frame => {
+        if (stopped) return;
+        try {
+          const event: unknown = JSON.parse(frame.body);
+          if (!event || typeof event !== "object" || !("roomId" in event) || event.roomId !== roomId ||
+            !("type" in event) || event.type !== "ROSTER_CHANGED") return;
+          // Each existing snapshot controller coalesces bursts behind its in-flight request.
+          callbacks.refreshRoster?.();
+          void presence?.refresh();
+          void studyStatus?.refresh(true);
+        } catch { /* Ignore malformed invalidations; reconnect/visibility restores snapshots. */ }
+      }));
       if (presence) subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/presence`, frame => presence.receive(frame.body)));
       if (studyStatus) subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/study-status`, frame => studyStatus.receive(frame.body)));
       subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/chat`, frame => {
@@ -88,16 +116,50 @@ export function createChat(roomId: number, memberId: string, callbacks: {
         try { callbacks.message(parseChat(frame.body, roomId)); }
         catch { fail("수신 메시지를 확인하지 못했습니다. 다시 연결해 주세요."); }
       }));
+      if (playlist) {
+        for (const topic of ["playlist", "watch-settings"] as const) {
+          subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/${topic}`, frame => {
+            playlist.receive(topic, frame.body);
+            // Deletion/OFF can also stop playback; recover even if its separate event is lost.
+            try {
+              const event = JSON.parse(frame.body);
+              if (event?.roomId === roomId && ((topic === "playlist" && event.type === "PLAYLIST_CHANGED") ||
+                (topic === "watch-settings" && event.type === "WATCH_SETTINGS_CHANGED" && typeof event.watchEnabled === "boolean"))) { void playback?.refresh(); void autoPlayback?.refresh(); }
+            } catch { /* Ignore malformed cross-topic invalidation. */ }
+          }));
+        }
+      }
+      if (playback || autoPlayback) subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/playback`, frame => {
+        playback?.receive(frame.body);
+        try {
+          const event = JSON.parse(frame.body);
+          if (event?.roomId === roomId && event.type === "PLAYBACK_CHANGED" &&
+            Number.isSafeInteger(event.revision) && event.revision >= 0) void autoPlayback?.refresh();
+        } catch { /* Ignore invalid frames. */ }
+      }));
+      if (autoPlayback) subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/auto-playback`, frame => {
+        autoPlayback.receive(frame.body);
+        try {
+          const event = JSON.parse(frame.body);
+          if (event?.roomId === roomId && event.type === "AUTO_PLAYBACK_SETTINGS_CHANGED") {
+            void playback?.refresh();
+            void playlist?.refresh();
+          }
+        } catch { /* Ignore invalid frames. */ }
+      }));
+      autoPlayback?.start();
+      playback?.start();
+      playlist?.start();
       presence?.start();
       studyStatus?.start();
       ready = true;
       callbacks.status("connected");
     },
-    onStompError: () => fail("채팅 권한 또는 요청 처리 오류입니다. 로그인과 소속 방을 다시 확인해 주세요."),
-    onWebSocketError: () => fail("채팅 연결에 실패했습니다. 네트워크와 로그인 상태를 확인해 주세요."),
-    onWebSocketClose: event => {
+    onStompError: () => fail("채팅 권한 또는 요청 처리 오류입니다. 로그인과 소속 방을 다시 확인해 주세요.", true),
+    onWebSocketError: () => fail("채팅 연결에 실패했습니다. 네트워크와 로그인 상태를 확인해 주세요.", true),
+    onWebSocketClose: () => {
       if (stopped) return;
-      callbacks.status("disconnected", "연결이 끊겼습니다. 다시 연결하면 로그인과 소속을 재확인합니다.", event.code !== 1008 && event.code !== 1000);
+      callbacks.status("disconnected", "연결이 끊겼습니다. 로그인과 소속을 재확인합니다.", true);
       void stop();
     },
   });
@@ -119,8 +181,19 @@ export function createChat(roomId: number, memberId: string, callbacks: {
       if (stopped || !ready || !client.connected) throw new Error("채팅 서버 연결 후 전송할 수 있습니다.");
       client.publish({ destination: `/app/rooms/${roomId}/chat.send`, body: JSON.stringify({ content: chatContent(value) }), headers: { "content-type": "application/json" } });
     },
+    refreshPlayback: () => playback?.refresh(),
+    applyPlayback: (snapshot: PlaybackSnapshot) => playback?.apply(snapshot),
+    refreshAutoPlayback: () => autoPlayback?.refresh(),
+    applyAutoPlayback: (snapshot: AutoPlaybackSnapshot) => autoPlayback?.apply(snapshot),
+    changeAutoPlayback: (action: AutoPlaybackAction) => {
+      if (stopped || !ready || !client.connected || !autoPlayback) {
+        return Promise.reject(new Error("자동재생 서버 연결 후 조작할 수 있습니다."));
+      }
+      return autoPlayback.execute(action);
+    },
+    refreshPlaylist: () => playlist?.refresh(),
     refreshPresence: () => presence?.refresh(),
-    refreshStudyStatus: () => studyStatus?.refresh(),
+    refreshStudyStatus: () => studyStatus?.refresh(true),
     disconnect: stop,
   };
 }
