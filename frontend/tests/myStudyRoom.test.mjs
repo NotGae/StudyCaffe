@@ -46,7 +46,7 @@ test('navigation reload restores server membership after create, join, leave, an
     if (url === '/api/me') return Response.json(member);
     if (url === '/api/study-rooms/members/me') return Response.json({ roomId });
     if (init.method === 'DELETE') { roomId = null; return new Response(null, { status: 204 }); }
-    roomId = 3; return Response.json({ id: 3 });
+    roomId = 3; return Response.json({ id: 3 }, { status: url === '/api/study-rooms' ? 201 : 200 });
   });
   assert.deepEqual((await loadRootData()).membership, { status: 'ready', roomId: null });
   for (const enter of [() => rooms.create({ name: 'test', capacity: 5 }), () => rooms.join(3)]) {

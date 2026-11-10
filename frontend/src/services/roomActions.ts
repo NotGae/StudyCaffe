@@ -2,6 +2,33 @@ import { ApiError } from "./api.ts";
 import { rooms } from "./studyRooms.ts";
 import { sessions } from "./studySessions.ts";
 export type RoomActionFeedback = { message: string; link?: string; label?: string };
+export function roomSettingsFeedback(error: unknown, roomId: number): RoomActionFeedback {
+  if (error instanceof ApiError) {
+    if (error.code === "ROOM_NOT_ACTIVE") return roomActionFeedback(error, roomId);
+    if (error.status === 400) return { message: "설정을 변경할 수 없습니다. 비밀번호 형식과 현재 공개 범위를 확인한 뒤 다시 시도해 주세요." };
+    if (error.status === 403) return { message: "방장만 공개 범위와 비밀번호를 변경할 수 있습니다." };
+    if (error.status === 404) return { message: "방 또는 설정 기능을 찾을 수 없습니다. 최신 방 정보를 다시 확인해 주세요." };
+    if (error.status >= 500) return { message: "서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  if (error instanceof TypeError) return { message: "서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." };
+  return roomActionFeedback(error, roomId);
+}
+export function roomJoinFeedback(error: unknown, privateAttempt: boolean, roomId: number): RoomActionFeedback {
+  // The server owns the attempt window; no remaining count or reset time is available.
+  if (error instanceof ApiError && error.status === 429) {
+    return { message: "너무 많은 가입 시도입니다. 잠시 후 다시 시도해주세요." };
+  }
+  if ((error instanceof ApiError && error.status >= 500 && error.status < 600) || error instanceof TypeError) {
+    return { message: "서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  // Confirmed StudyRoomService ban denial uses ResponseStatusException with this detail.
+  if (error instanceof ApiError && error.status === 403 && error.message === "이 스터디룸에 입장할 수 없습니다.") return { message: "이 스터디룸에 입장할 수 없습니다." };
+  // Preserve explicit business policy errors; do not match unverified server detail text.
+  if (privateAttempt && error instanceof ApiError && error.status === 403 && !error.code.startsWith("ROOM_")) {
+    return { message: "비밀번호를 확인해 주세요. 비밀번호가 맞아도 가입되지 않으면 방 접근 권한을 확인해 주세요." };
+  }
+  return roomActionFeedback(error, roomId);
+}
 export function roomActionFeedback(error: unknown, roomId?: number): RoomActionFeedback {
   if (error instanceof ApiError) {
     if (error.status === 401) return { message: "로그인이 필요하거나 세션이 만료되었습니다.", link: "/login?reason=session-expired", label: "다시 로그인" };

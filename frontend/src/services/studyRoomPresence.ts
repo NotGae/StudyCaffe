@@ -27,6 +27,7 @@ export async function getRoomPresence(roomId: number, signal?: AbortSignal): Pro
 export function createRoomPresence(roomId: number, memberId: string, changed: (state: PresenceState) => void,
   denied: () => void, fetchPresence = getRoomPresence) {
   let state: PresenceState = { snapshot: null, loading: false, error: "" };
+  let refreshQueued = false;
   let stopped = false;
   let started = false;
   let resync: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +38,8 @@ export function createRoomPresence(roomId: number, memberId: string, changed: (s
     if (!state.snapshot || next.version > state.snapshot.version) state = { ...state, snapshot: next, error: "" };
   }
   async function refresh() {
-    if (stopped || !started || state.loading) return;
+    if (stopped || !started) return;
+    if (state.loading) { refreshQueued = true; return; }
     state = { ...state, loading: true, error: "" }; emit();
     try {
       const next = await fetchPresence(roomId, abort.signal);
@@ -52,6 +54,8 @@ export function createRoomPresence(roomId: number, memberId: string, changed: (s
       if (forbidden) { stopped = true; clearTimeout(resync); abort.abort(); }
       emit();
       if (forbidden) denied();
+    } finally {
+      if (refreshQueued && !stopped) { refreshQueued = false; void refresh(); }
     }
   }
   return {

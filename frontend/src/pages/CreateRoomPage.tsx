@@ -3,7 +3,7 @@ import { Link, useNavigate, useRevalidator, useRouteLoaderData } from "react-rou
 import type { RootData } from "../services/myStudyRoom";
 import { ApiError } from "../services/api";
 import { rooms } from "../services/studyRooms";
-import type { RoomInput } from "../services/studyRooms";
+import type { RoomCreateInput } from "../services/studyRooms";
 import { roomActionFeedback } from "../services/roomActions";
 import type { RoomActionFeedback } from "../services/roomActions";
 import { RoomForm } from "../components/RoomForm";
@@ -15,7 +15,7 @@ export default function CreateRoomPage() {
   const locked = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<RoomActionFeedback | null>(null);
-  async function create(input: RoomInput) {
+  async function create(input: RoomCreateInput) {
     if (locked.current || revalidator.state === "loading" || authStatus !== "authenticated" || membership.status !== "ready" || membership.roomId !== null) return;
     locked.current = true; setPending(true); setError(null);
     try { const room = await rooms.create(input); await navigate(`/study-rooms/${room.id}`); }
