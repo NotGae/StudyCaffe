@@ -34,7 +34,7 @@ export function attachChatFixture(server, getMembership = () => 1) {
         const reject = () => { send(socket, 'ERROR', { message: 'STOMP access denied' }); socket.close(1008); };
         if (command === 'CONNECT' || command === 'STOMP') send(socket, 'CONNECTED', { version: '1.2', 'heart-beat': '0,0' });
         else if (command === 'SUBSCRIBE') {
-          if (!['chat', 'presence', 'study-status'].some(topic => headers.destination === '/topic/rooms/' + getMembership() + '/' + topic)) { reject(); continue; }
+          if (!['chat', 'presence', 'study-status', 'members', 'playlist', 'watch-settings', 'playback', 'auto-playback'].some(topic => headers.destination === '/topic/rooms/' + getMembership() + '/' + topic)) { reject(); continue; }
           socket.subscriptions.set(headers.id, headers.destination);
           syncPresence();
         } else if (command === 'SEND') {
@@ -58,11 +58,20 @@ export function attachChatFixture(server, getMembership = () => 1) {
   return {
     disconnectUnauthorized() {
       for (const socket of wss.clients) {
-        if ([...socket.subscriptions.values()].some(topic => !['chat', 'presence', 'study-status'].some(name => topic === '/topic/rooms/' + getMembership() + '/' + name))) socket.close(1008);
+        if ([...socket.subscriptions.values()].some(topic => !['chat', 'presence', 'study-status', 'members', 'playlist', 'watch-settings', 'playback', 'auto-playback'].some(name => topic === '/topic/rooms/' + getMembership() + '/' + name))) socket.close(1008);
       }
     },
     close() { for (const socket of wss.clients) socket.terminate(); return new Promise(resolve => wss.close(resolve)); },
     wss,
+    publishRoomEvent(topic, event) {
+      const destination = `/topic/rooms/${getMembership()}/${topic}`;
+      for (const peer of wss.clients) {
+        if (peer.readyState !== WebSocket.OPEN) continue;
+        for (const [id, subscribed] of peer.subscriptions) {
+          if (subscribed === destination) send(peer, "MESSAGE", { subscription: id, "message-id": `event-${nextId++}`, destination }, JSON.stringify(event));
+        }
+      }
+    },
     presence,
     publishStudyStatus(member, roomId = getMembership()) {
       const topic = `/topic/rooms/${roomId}/study-status`;
