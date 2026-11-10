@@ -4,14 +4,65 @@
 
 Spring Boot 백엔드와 React 프론트엔드를 하나의 저장소에서 관리합니다.
 
+> 문서 기준: **2026-11-09 현재 로컬 코드(미커밋 변경 포함)**. 실행 중인 서버나 과거 OpenAPI/QA 스냅샷과 다를 수 있습니다.
+
+## 전체 코드 문서 읽기
+
+이 README는 실행 방법과 서비스 흐름을 설명합니다. 모든 관리 대상 파일·패키지·직접 선언된 메소드/함수는 아래 상세 문서에 연결되어 있습니다.
+
+| 문서 | 내용 |
+| --- | --- |
+| [상세 문서 안내](docs/README.md) | 패키지별 문서 색인, 분석 범위, 재생성 방법 |
+| [설정 파일 전체 설명](docs/CONFIGURATION.md) | 모든 Spring Config, application.yml, 환경변수, Docker, Vite/Nginx/TypeScript, IDE 설정, DB 마이그레이션 |
+| [기능별 처리 흐름](docs/LOGIC.md) | 인증, 방 가입·권한, 공부 시간, 실시간 통신, 영상 신청·재생·복구 |
+| [전체 파일 목록](docs/reference/files.md) | Git ignore 대상까지 포함한 파일별 역할, 백업·산출물 구분 |
+| [백엔드 스터디룸](docs/reference/backend-studyroom.md) | 가장 큰 도메인의 파일·필드·메소드·분기·호출·예외·반환 |
+| [프론트엔드](docs/reference/frontend.md) | 페이지·컴포넌트·서비스·테스트·함수와 콜백 |
+| [백엔드 테스트](docs/reference/backend-tests.md) | 모든 테스트 파일과 테스트/fixture 메소드 |
+| [별도 paper-fold 프로젝트](docs/reference/paper-fold.md) | 종이접기 시뮬레이터, 랭킹 API, Sites 지원 모듈·UI |
+
+`paper-fold/`는 루트 Git에서 제외된 별도 저장소이며 StudyCaffe Docker Compose와 연결되지 않습니다. 현재 작업 폴더에 존재하므로 별도 참조 문서에 포함했습니다.
+
 ## 주요 기능
 
 - **소셜 로그인**: Google·네이버 OAuth2 로그인 및 서버 세션 기반 인증
-- **스터디룸**: 공개 목록·상세 조회, 생성, 가입·탈퇴, 방장 수정·폐쇄
+- **스터디룸**: 활성 방 목록·상세 조회, 생성, 가입·탈퇴, 방장 수정·폐쇄
 - **내 스터디룸**: 회원당 한 개의 방 소속 관리 및 현재 소속 방 복귀
 - **공부 타이머**: 시작, 일시정지, 재개, 종료 및 서버 상태를 통한 복원
 - **공부 기록·통계**: 완료 기록과 한국 시간 기준 오늘·이번 주·이번 달 공부 시간 조회
 - **실시간 소통**: WebSocket/STOMP 채팅, 채팅 기록 조회, 접속자·공부 상태 확인
+- **방 접근 관리**: 공개/비공개 전환, BCrypt 비밀번호, 가입 시도 제한, 강퇴·밴·밴 해제
+- **YouTube 같이보기**: URL/영상 메타데이터 검증, 공동 재생목록, 수동 재생 동기화, FIFO 자동재생
+- **재생 일관성**: revision 충돌 검사, 종료·건너뛰기·취소 이력, 방장 연결 상태 및 시작 시 복구
+
+### 현재 영상 신청 정책
+
+| 항목 | 공개 방 | 비공개 방 |
+| --- | --- | --- |
+| 영상 길이 상한 | 없음 | 없음 |
+| 회원당 활성 대기열 항목 | 최대 3개 | 최대 5개 |
+| 방 전체 활성 대기열 항목 | 최대 20개 | 최대 30개 |
+| 성공한 신청 사이의 간격 | 30초 | 10초 |
+
+QUEUED와 PLAYING을 합산합니다. 길이를 확인할 수 없거나 0 이하인 영상, 진행 중/예정된 라이브, 접근 불가 또는 외부 재생 불가 영상은 거절합니다. 같은 영상의 중복 신청과 권한 검사는 별도로 적용합니다. 정책 원본은 [StudyRoomVideoRequestPolicy.java](backend/src/main/java/com/notgae/backend/studyroom/service/StudyRoomVideoRequestPolicy.java)입니다.
+
+### 요청과 상태 변경 흐름
+
+```mermaid
+flowchart LR
+    UI[React 화면] --> API[REST API / 세션 인증]
+    API --> Service[권한·입력·revision 검사]
+    Service --> DB[(PostgreSQL)]
+    Service --> Cache[(Redis 캐시·가입 제한)]
+    Service --> YT[YouTube Data API]
+    Service --> Event[커밋 후 변경 이벤트]
+    Event --> WS[WebSocket / STOMP]
+    WS --> UI
+    UI --> Refresh[서버 스냅샷 재조회]
+    Refresh --> API
+```
+
+실시간 registry와 STOMP simple broker는 서버 프로세스 메모리에 있습니다. Redis는 캐시/가입 제한에 사용하며, 현재 설정에 Redis 기반 분산 STOMP 브로커나 Spring Session 저장소는 없습니다.
 
 ## 기술 스택
 
@@ -86,6 +137,12 @@ cp .env.example .env
 | `NAVER_CLIENT_ID` | 네이버 OAuth Client ID |
 | `NAVER_CLIENT_SECRET` | 네이버 OAuth Client Secret |
 | `SPRING_DATASOURCE_URL` | 선택: 기본 JDBC URL 대신 사용할 PostgreSQL 연결 주소 |
+| `YOUTUBE_DATA_API_KEY` | 영상 신청 시 YouTube 메타데이터 검증에 사용. 기본 빈 값이면 신청 검증 실패 |
+| `PLAYLIST_COMPLETION_SCHEDULER_ENABLED` | 기본 `false`. 서버 시각 기준 영상 완료와 유휴 방의 다음 영상 시작 스캔 |
+| `PLAYLIST_OWNER_OFFLINE_ENABLED` | 기본 `false`. 방장 연결 해제 후 유예 처리 |
+| `PLAYLIST_STARTUP_RECOVERY_ENABLED` | 기본 `false`. 시작 시 재생 상태 복구와 완료 전 요청 게이트 |
+
+세 재생 기능 플래그는 독립적입니다. `.env.example`에는 현재 DB/OAuth 예시만 있으므로 필요한 선택 항목은 별도로 설정합니다. 전체 기본값과 설정 간 관계는 [설정 문서](docs/CONFIGURATION.md)를 참고하세요.
 
 기본 데이터베이스 주소는 `backend/src/main/resources/application.yml`에 설정되어 있습니다. 다른 데이터베이스를 사용하려면 루트 `.env`에 다음 변수를 추가합니다.
 
@@ -197,6 +254,17 @@ cd backend
 macOS/Linux에서는 `./gradlew`를 사용합니다. 백엔드의 PostgreSQL 통합 테스트는 Testcontainers를 사용하므로 실행 가능한 Docker 환경이 필요합니다.
 
 실제 OAuth 로그인, 서로 다른 계정의 방장·회원 권한, 다중 브라우저의 채팅과 공부 상태 동기화는 실제 실행 환경에서도 확인해야 합니다.
+
+### 확인된 최근 검증 범위
+
+2026-11-09 영상 길이 상한 제거 후 Java 21로 아래 네 클래스의 **65개 테스트가 통과**했습니다(실패·오류·건너뜀 0). 프로젝트 전체 테스트나 실제 외부 영상 재생을 검증한 결과는 아닙니다. 이번 README 정리에서는 애플리케이션 동작을 추가 변경하지 않았습니다.
+
+```powershell
+cd backend
+.\gradlew.bat test --tests '*StudyRoomVideoRequestPolicyTest' --tests '*StudyRoomPlaylistAddTxServiceTest' --tests '*StudyRoomPlaylistServiceTest' --tests '*YoutubeVideoMetadataClientTest' --console=plain
+```
+
+문서 생성과 파일/링크 누락 검사는 [상세 문서 안내](docs/README.md)의 명령을 사용합니다.
 
 ## 환경설정 및 보안
 
