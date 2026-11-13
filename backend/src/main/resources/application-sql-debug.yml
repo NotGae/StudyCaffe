@@ -1,0 +1,14 @@
+# Explicit opt-in for local, synthetic data only. Never active with prod.
+spring:
+  config:
+    activate:
+      on-profile: "local & sql-debug & !prod"
+  jpa:
+    properties:
+      hibernate:
+        generate_statistics: true
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: TRACE
+    org.hibernate.stat: DEBUG
