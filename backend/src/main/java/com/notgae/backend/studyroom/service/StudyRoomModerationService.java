@@ -15,7 +15,9 @@ import com.notgae.backend.studyroom.repository.StudyRoomBanRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 import com.notgae.backend.studysession.domain.StudySessionStatus;
+import com.notgae.backend.studysession.domain.StudySessionSegment;
 import com.notgae.backend.studysession.repository.StudySessionRepository;
+import com.notgae.backend.studysession.repository.StudySessionSegmentRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -27,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -44,6 +48,7 @@ public class StudyRoomModerationService {
     private final StudyRoomMemberRepository roomMemberRepository;
     private final MemberRepository memberRepository;
     private final StudySessionRepository sessionRepository;
+    private final StudySessionSegmentRepository segmentRepository;
     private final StudyRoomBanRepository banRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -274,7 +279,17 @@ public class StudyRoomModerationService {
                         );
                     }
 
-                    session.finish(clock.instant());
+                    boolean wasStudying = session.getStatus() == StudySessionStatus.STUDYING;
+                    Instant startedAt = session.getLastResumedAt();
+                    Instant now = clock.instant();
+
+                    session.finish(now);
+
+                    // Keep the final interval in the same transaction as eviction.
+                    // PAUSED sessions already recorded their last interval on pause.
+                    if (wasStudying && Duration.between(startedAt, now).getSeconds() > 0) {
+                        segmentRepository.save(StudySessionSegment.of(session, startedAt, now));
+                    }
                 });
 
         // 현재 스터디룸에서 소속 제거
