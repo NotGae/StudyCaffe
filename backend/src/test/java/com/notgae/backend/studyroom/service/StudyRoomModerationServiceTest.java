@@ -15,6 +15,7 @@ import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 import com.notgae.backend.studysession.domain.StudySession;
 import com.notgae.backend.studysession.domain.StudySessionStatus;
 import com.notgae.backend.studysession.repository.StudySessionRepository;
+import com.notgae.backend.studysession.repository.StudySessionSegmentRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -47,6 +48,7 @@ class StudyRoomModerationServiceTest {
     @Mock StudyRoomMemberRepository roomMemberRepository;
     @Mock MemberRepository memberRepository;
     @Mock StudySessionRepository sessionRepository;
+    @Mock StudySessionSegmentRepository segmentRepository;
     @Mock StudyRoomBanRepository banRepository;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock Clock clock;
