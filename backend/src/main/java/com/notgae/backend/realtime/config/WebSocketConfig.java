@@ -3,6 +3,8 @@ package com.notgae.backend.realtime.config;
 
 import com.notgae.backend.realtime.security.StompInboundGuard;
 import com.notgae.backend.realtime.session.WebSocketSessionRegistry;
+import com.notgae.backend.realtime.session.HttpSessionWebSocketHandshakeInterceptor;
+import com.notgae.backend.realtime.session.HttpSessionWebSocketState;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
@@ -24,13 +26,14 @@ public class WebSocketConfig
 
     private final StompInboundGuard stompInboundGuard;
     private final WebSocketSessionRegistry sessionRegistry;
+    private final HttpSessionWebSocketHandshakeInterceptor httpSessionHandshakeInterceptor;
 
     @Override
     public void registerStompEndpoints(
             StompEndpointRegistry registry
     ) {
         // 기본 same-origin 정책 유지
-        registry.addEndpoint("/ws");
+        registry.addEndpoint("/ws").addInterceptors(httpSessionHandshakeInterceptor);
     }
 
     @Override
@@ -68,8 +71,17 @@ public class WebSocketConfig
 
                                 try {
                                     super.afterConnectionEstablished(session);
+                                    // Bind after delegate initialization so a late close also cleans up STOMP state.
+                                    var state = HttpSessionWebSocketState.from(session.getAttributes());
+                                    if (state == null) {
+                                        session.close(CloseStatus.POLICY_VIOLATION);
+                                    } else {
+                                        state.register(session);
+                                    }
                                 } catch (Exception ex) {
                                     sessionRegistry.unregister(session);
+                                    var state = HttpSessionWebSocketState.from(session.getAttributes());
+                                    if (state != null) state.unregister(session);
                                     throw ex;
                                 }
                             }
@@ -84,6 +96,8 @@ public class WebSocketConfig
                                     super.afterConnectionClosed(session, closeStatus);
                                 } finally {
                                     sessionRegistry.unregister(session);
+                                    var state = HttpSessionWebSocketState.from(session.getAttributes());
+                                    if (state != null) state.unregister(session);
                                 }
                             }
                         });

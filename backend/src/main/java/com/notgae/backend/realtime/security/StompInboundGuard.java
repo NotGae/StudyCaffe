@@ -1,12 +1,14 @@
 package com.notgae.backend.realtime.security;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
+import com.notgae.backend.realtime.session.HttpSessionWebSocketState;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
-import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.messaging.support.ExecutorChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -19,7 +21,7 @@ import java.util.regex.Pattern;
 
 @Component
 @RequiredArgsConstructor
-public class StompInboundGuard implements ChannelInterceptor {
+public class StompInboundGuard implements ExecutorChannelInterceptor {
 
     private static final Pattern ROOM_CHAT_TOPIC =
             Pattern.compile(
@@ -214,6 +216,7 @@ public class StompInboundGuard implements ChannelInterceptor {
     private UUID getAuthenticatedMemberId(
             StompHeaderAccessor accessor
     ) {
+        requireActiveHttpSession(accessor);
         if (!(accessor.getUser()
                 instanceof Authentication authentication)) {
             throw denied();
@@ -231,6 +234,24 @@ public class StompInboundGuard implements ChannelInterceptor {
         }
 
         return oauthUser.getMemberId();
+    }
+
+    @Override
+    public Message<?> beforeHandle(Message<?> message, MessageChannel channel, MessageHandler handler) {
+        var accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (accessor != null && accessor.getCommand() != null) {
+            switch (accessor.getCommand()) {
+                case CONNECT, STOMP, SEND, SUBSCRIBE -> requireActiveHttpSession(accessor);
+                default -> { /* DISCONNECT/UNSUBSCRIBE cleanup remains allowed. */ }
+            }
+        }
+        return message;
+    }
+
+    private void requireActiveHttpSession(StompHeaderAccessor accessor) {
+        var state = HttpSessionWebSocketState.from(accessor.getSessionAttributes());
+        if (state == null) throw denied();
+        state.requireActive();
     }
 
     private AccessDeniedException denied() {
