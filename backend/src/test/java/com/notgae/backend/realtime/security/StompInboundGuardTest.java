@@ -1,6 +1,8 @@
 package com.notgae.backend.realtime.security;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
+import com.notgae.backend.realtime.session.HttpSessionWebSocketState;
+import org.springframework.mock.web.MockHttpSession;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -32,6 +34,47 @@ class StompInboundGuardTest {
 
     private final UUID memberId = UUID.randomUUID();
 
+    @Test
+    void endedHttpSessionRejectsConnectSubscribeAndSendBeforeMembershipLookup() {
+        for (StompCommand command : List.of(StompCommand.CONNECT, StompCommand.STOMP,
+                StompCommand.SUBSCRIBE, StompCommand.SEND)) {
+            var frame = message(command, command == StompCommand.SEND
+                    ? "/app/rooms/3/chat.send" : "/topic/rooms/3/chat");
+            var attributes = StompHeaderAccessor.wrap(frame).getSessionAttributes();
+            HttpSessionWebSocketState.from(attributes).valueUnbound(null);
+            assertThatThrownBy(() -> guard.preSend(frame, null)).isInstanceOf(AccessDeniedException.class);
+        }
+        verifyNoInteractions(authorizationService);
+    }
+
+    @Test
+    void queuedSendAndSubscribeAreRecheckedWhenExecutorStartsHandling() {
+        for (StompCommand command : List.of(StompCommand.SEND, StompCommand.SUBSCRIBE)) {
+            var frame = message(command, command == StompCommand.SEND
+                    ? "/app/rooms/3/chat.send" : "/topic/rooms/3/chat");
+            guard.preSend(frame, null);
+            HttpSessionWebSocketState.from(StompHeaderAccessor.wrap(frame).getSessionAttributes()).valueUnbound(null);
+            assertThatThrownBy(() -> guard.beforeHandle(frame, null, null))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+    }
+
+    @Test
+    void missingHttpSessionStateCannotUseCapturedAuthentication() {
+        var accessor = StompHeaderAccessor.wrap(message(StompCommand.CONNECT, null));
+        accessor.setSessionAttributes(Map.of());
+        var frame = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        assertThatThrownBy(() -> guard.preSend(frame, null)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void endedSessionStillAllowsDisconnectCleanup() {
+        var frame = message(StompCommand.DISCONNECT, null);
+        HttpSessionWebSocketState.from(StompHeaderAccessor.wrap(frame).getSessionAttributes()).valueUnbound(null);
+        assertThatCode(() -> { guard.preSend(frame, null); guard.beforeHandle(frame, null, null); })
+                .doesNotThrowAnyException();
+    }
+
     private Message<byte[]> message(StompCommand command, String destination) {
         var user = new CustomOAuth2User(
                 memberId,
@@ -44,6 +87,8 @@ class StompInboundGuardTest {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
         accessor.setDestination(destination);
         accessor.setUser(auth);
+        accessor.setSessionAttributes(Map.of(HttpSessionWebSocketState.ATTRIBUTE,
+                HttpSessionWebSocketState.getOrCreate(new MockHttpSession())));
         return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
