@@ -28,6 +28,7 @@ import java.util.UUID;
 import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -87,7 +88,7 @@ class StudyRoomBanControllerTest {
     void ban_unauthenticated() throws Exception {
 
         mockMvc.perform(
-                post("/api/study-rooms/3/bans/" + TARGET_ID)
+                post("/api/study-rooms/3/bans/" + TARGET_ID).with(csrf())
         ).andExpect(status().isUnauthorized());
 
         verifyNoInteractions(moderationService);
@@ -101,7 +102,7 @@ class StudyRoomBanControllerTest {
     void ban_success() throws Exception {
 
         mockMvc.perform(
-                post("/api/study-rooms/3/bans/" + TARGET_ID)
+                post("/api/study-rooms/3/bans/" + TARGET_ID).with(csrf())
                         .with(authentication(signedIn()))
         ).andExpect(status().isNoContent());
 
@@ -120,7 +121,7 @@ class StudyRoomBanControllerTest {
     void unban_success() throws Exception {
 
         mockMvc.perform(
-                delete("/api/study-rooms/3/bans/" + TARGET_ID)
+                delete("/api/study-rooms/3/bans/" + TARGET_ID).with(csrf())
                         .with(authentication(signedIn()))
         ).andExpect(status().isNoContent());
 
@@ -181,7 +182,7 @@ class StudyRoomBanControllerTest {
         );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/bans/" + TARGET_ID)
+                        post("/api/study-rooms/3/bans/" + TARGET_ID).with(csrf())
                                 .with(authentication(signedIn()))
                 )
                 .andExpect(status().isForbidden())
@@ -210,7 +211,7 @@ class StudyRoomBanControllerTest {
         );
 
         mockMvc.perform(
-                post("/api/study-rooms/3/bans/" + TARGET_ID)
+                post("/api/study-rooms/3/bans/" + TARGET_ID).with(csrf())
                         .with(authentication(signedIn()))
         ).andExpect(status().isConflict());
     }
@@ -234,7 +235,7 @@ class StudyRoomBanControllerTest {
         );
 
         mockMvc.perform(
-                delete("/api/study-rooms/3/bans/" + TARGET_ID)
+                delete("/api/study-rooms/3/bans/" + TARGET_ID).with(csrf())
                         .with(authentication(signedIn()))
         ).andExpect(status().isNotFound());
     }

@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -51,7 +52,7 @@ class StudySessionOptimisticLockExceptionTest {
                 .thenThrow(new ObjectOptimisticLockingFailureException(
                         "StudySession", 1L));
 
-        mockMvc.perform(post("/api/study-sessions/1/pause")
+        mockMvc.perform(post("/api/study-sessions/1/pause").with(csrf())
                         .with(authentication(signedIn())))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("SESSION_CONCURRENT_MODIFICATION"))

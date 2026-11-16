@@ -29,6 +29,7 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -140,7 +141,7 @@ class StudyRoomPlaybackControllerTest {
         );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/play")
+                        post("/api/study-rooms/3/playback/play").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(REVISION_HEADER, "0")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -163,7 +164,7 @@ class StudyRoomPlaybackControllerTest {
     void play_missingItemId_isBadRequest() throws Exception {
 
         mockMvc.perform(
-                post("/api/study-rooms/3/playback/play")
+                post("/api/study-rooms/3/playback/play").with(csrf())
                         .with(authentication(signedIn()))
                         .header(REVISION_HEADER, "0")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -186,7 +187,7 @@ class StudyRoomPlaybackControllerTest {
                 );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/pause")
+                        post("/api/study-rooms/3/playback/pause").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(REVISION_HEADER, "0")
                 )
@@ -203,7 +204,7 @@ class StudyRoomPlaybackControllerTest {
                 );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/resume")
+                        post("/api/study-rooms/3/playback/resume").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(REVISION_HEADER, "0")
                 )
@@ -224,7 +225,7 @@ class StudyRoomPlaybackControllerTest {
         );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/seek")
+                        post("/api/study-rooms/3/playback/seek").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(REVISION_HEADER, "0")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -242,7 +243,7 @@ class StudyRoomPlaybackControllerTest {
     void seek_negativePosition_isBadRequest() throws Exception {
 
         mockMvc.perform(
-                post("/api/study-rooms/3/playback/seek")
+                post("/api/study-rooms/3/playback/seek").with(csrf())
                         .with(authentication(signedIn()))
                         .header(REVISION_HEADER, "0")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -265,7 +266,7 @@ class StudyRoomPlaybackControllerTest {
                 );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/stop")
+                        post("/api/study-rooms/3/playback/stop").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(REVISION_HEADER, "0")
                 )
@@ -278,7 +279,7 @@ class StudyRoomPlaybackControllerTest {
             throws Exception {
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/pause")
+                        post("/api/study-rooms/3/playback/pause").with(csrf())
                                 .with(authentication(signedIn()))
                 )
                 .andExpect(status().isBadRequest());
@@ -291,7 +292,7 @@ class StudyRoomPlaybackControllerTest {
             throws Exception {
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/pause")
+                        post("/api/study-rooms/3/playback/pause").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(
                                         "X-Playback-Revision",
@@ -319,7 +320,7 @@ class StudyRoomPlaybackControllerTest {
         );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playback/pause")
+                        post("/api/study-rooms/3/playback/pause").with(csrf())
                                 .with(authentication(signedIn()))
                                 .header(
                                         "X-Playback-Revision",

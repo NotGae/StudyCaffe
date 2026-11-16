@@ -25,6 +25,7 @@ import java.util.UUID;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -119,7 +120,7 @@ class StudyRoomPlaylistControllerTest {
         );
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/playlist/items")
+                        post("/api/study-rooms/3/playlist/items").with(csrf())
                                 .with(authentication(signedIn()))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
@@ -143,7 +144,7 @@ class StudyRoomPlaylistControllerTest {
     void add_blankUrl_isRejected() throws Exception {
 
         mockMvc.perform(
-                post("/api/study-rooms/3/playlist/items")
+                post("/api/study-rooms/3/playlist/items").with(csrf())
                         .with(authentication(signedIn()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"url\":\"\"}")
@@ -156,7 +157,7 @@ class StudyRoomPlaylistControllerTest {
     void delete_success() throws Exception {
 
         mockMvc.perform(
-                delete("/api/study-rooms/3/playlist/items/12")
+                delete("/api/study-rooms/3/playlist/items/12").with(csrf())
                         .with(authentication(signedIn()))
         ).andExpect(status().isNoContent());
 
@@ -183,7 +184,7 @@ class StudyRoomPlaylistControllerTest {
         );
 
         mockMvc.perform(
-                        patch("/api/study-rooms/3/playlist/items/order")
+                        patch("/api/study-rooms/3/playlist/items/order").with(csrf())
                                 .with(authentication(signedIn()))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
@@ -211,7 +212,7 @@ class StudyRoomPlaylistControllerTest {
         );
 
         mockMvc.perform(
-                        patch("/api/study-rooms/3/watch-settings")
+                        patch("/api/study-rooms/3/watch-settings").with(csrf())
                                 .with(authentication(signedIn()))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"enabled\":true}")

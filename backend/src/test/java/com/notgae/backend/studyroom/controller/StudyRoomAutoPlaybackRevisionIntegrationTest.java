@@ -1,6 +1,8 @@
 
 package com.notgae.backend.studyroom.controller;
 
+import static com.notgae.backend.support.HttpCsrfTestSupport.withCsrf;
+
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
@@ -286,7 +288,7 @@ class StudyRoomAutoPlaybackRevisionIntegrationTest {
         }
 
         return httpClient.send(
-                builder.build(),
+                withCsrf(builder.build()),
                 HttpResponse.BodyHandlers.ofString()
         );
     }
