@@ -34,8 +34,6 @@
 
 `Member`, `MemberRole`, `OAuthProvider`, `MemberResponse`가 저장 모델·권한·제공자·응답을 나눈다. `MemberRepository`는 영속 조회를 맡으며 OAuth 제공자별 응답 구조는 userinfo 패키지 밖으로 퍼뜨리지 않는다.
 
-`MemberCommandService.registerMember`는 현재 아무 작업 없이 반환하는 초안이다. 실제 구현된 회원 생성 경로와 혼동하지 않는다.
-
 ## 3. 방 목록·소속·접근 관리
 
 참조: [studyroom](reference/backend-studyroom.md).

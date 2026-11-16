@@ -1263,10 +1263,8 @@ Spring Data Repository. 파생 쿼리·명시적 JPQL/SQL·잠금 조건으로 �
 - `private final StudyRoomPlaylistItemRepository playlistRepository`
 - `private final StudyRoomPlaylistAddTxService addTxService`
 - `private final YoutubeVideoMetadataClient youtubeClient`
-- `private final MemberRepository memberRepository`
 - `private final JdbcTemplate jdbcTemplate`
 - `private final ApplicationEventPublisher eventPublisher`
-- `private final StudyRoomPlaylistFinishService finishService`
 - `private final Clock clock`
 
 </details>

@@ -130,7 +130,7 @@
 | [backend/src/main/java/com/notgae/backend/config/PlaylistSchedulingConfig.java](../../backend/src/main/java/com/notgae/backend/config/PlaylistSchedulingConfig.java) | @EnableScheduling으로 재생목록 스케줄링 인프라를 활성화한다. 개별 종료 스케줄러 실행 여부는 별도 프로퍼티로 제어한다. |
 | [backend/src/main/java/com/notgae/backend/config/RedisConfig.java](../../backend/src/main/java/com/notgae/backend/config/RedisConfig.java) | RedisCacheManager를 생성한다. 기본 TTL 10분, studyRoomDetail TTL 5분, null 캐시 금지, DTO JSON 직렬화와 트랜잭션 인식 캐시를 설정한다. |
 | [backend/src/main/java/com/notgae/backend/config/RoomPasswordConfig.java](../../backend/src/main/java/com/notgae/backend/config/RoomPasswordConfig.java) | BCrypt 비용 12의 PasswordEncoder를 제공해 비공개 방 비밀번호를 해시한다. |
-| [backend/src/main/java/com/notgae/backend/config/SecurityConfig.java](../../backend/src/main/java/com/notgae/backend/config/SecurityConfig.java) | OAuth2 로그인, 세션 인증, 공개 GET/보호 API 구분, 401 응답, 로그아웃을 설정한다. 현재 CSRF는 비활성화되어 있다. |
+| [backend/src/main/java/com/notgae/backend/config/SecurityConfig.java](../../backend/src/main/java/com/notgae/backend/config/SecurityConfig.java) | OAuth2 로그인, 세션 인증, 공개 GET/보호 API 구분, 401 응답, 로그아웃을 설정한다. csrf.spa()로 HTTP CSRF 보호를 활성화하며, POST 로그아웃에도 CSRF 토큰을 요구한다. |
 | [backend/src/main/java/com/notgae/backend/config/StudyRoomOwnerOfflineSchedulingConfig.java](../../backend/src/main/java/com/notgae/backend/config/StudyRoomOwnerOfflineSchedulingConfig.java) | owner-offline.enabled=true일 때 전용 2스레드 스케줄러를 생성한다. 취소 작업 제거와 종료 정책을 설정한다. |
 | [backend/src/main/java/com/notgae/backend/config/TimeConfig.java](../../backend/src/main/java/com/notgae/backend/config/TimeConfig.java) | Clock.systemUTC() 빈을 제공한다. 서비스의 시간 계산과 고정 시각 테스트를 분리한다. |
 
@@ -178,7 +178,6 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| [backend/src/main/java/com/notgae/backend/member/service/MemberCommandService.java](../../backend/src/main/java/com/notgae/backend/member/service/MemberCommandService.java) | 미구현 명령 서비스 초안. registerMember()는 현재 return만 수행하며 실제 OAuth 회원 생성·갱신은 OAuthMemberService가 처리한다. |
 | [backend/src/main/java/com/notgae/backend/member/service/MemberQueryService.java](../../backend/src/main/java/com/notgae/backend/member/service/MemberQueryService.java) | 회원 조회 및 조회 실패 처리를 담당한다. |
 | [backend/src/main/java/com/notgae/backend/member/service/OAuthMemberService.java](../../backend/src/main/java/com/notgae/backend/member/service/OAuthMemberService.java) | OAuth 제공자와 providerId로 기존 회원을 찾고 신규 회원 생성 또는 정보 갱신을 조정한다. |
 
