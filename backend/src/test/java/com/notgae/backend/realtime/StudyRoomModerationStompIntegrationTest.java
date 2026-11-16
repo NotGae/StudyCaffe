@@ -1,5 +1,7 @@
 package com.notgae.backend.realtime;
 
+import static com.notgae.backend.support.HttpCsrfTestSupport.withCsrf;
+
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.global.exception.ErrorCode;
@@ -206,7 +208,7 @@ class StudyRoomModerationStompIntegrationTest {
         ).POST(HttpRequest.BodyPublishers.noBody()).build();
 
         HttpResponse<Void> response = HttpClient.newHttpClient().send(
-                request, HttpResponse.BodyHandlers.discarding()
+                withCsrf(request), HttpResponse.BodyHandlers.discarding()
         );
         assertThat(response.statusCode()).isEqualTo(204);
         return response.headers().allValues("set-cookie").stream()

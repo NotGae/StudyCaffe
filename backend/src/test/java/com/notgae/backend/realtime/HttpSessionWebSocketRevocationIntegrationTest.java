@@ -54,6 +54,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.ArgumentMatchers.any;
 
 @Testcontainers
@@ -112,6 +116,7 @@ class HttpSessionWebSocketRevocationIntegrationTest {
     // Only installed in this test context. Real container sessions, no external OAuth calls.
     @RestController
     static class SessionController {
+        volatile jakarta.servlet.http.HttpSession expiringSession;
         @PostMapping("/__revocation/session/{id}")
         ResponseEntity<Void> login(@PathVariable UUID id, HttpServletRequest request) {
             var user = new CustomOAuth2User(id, Map.of("sub", "synthetic"),
@@ -125,7 +130,8 @@ class HttpSessionWebSocketRevocationIntegrationTest {
 
         @PostMapping("/__revocation/expire-soon")
         ResponseEntity<Void> expireSoon(HttpServletRequest request) {
-            request.getSession(false).setMaxInactiveInterval(2);
+            expiringSession = request.getSession(false);
+            expiringSession.setMaxInactiveInterval(2);
             return ResponseEntity.noContent().build();
         }
 
@@ -142,6 +148,7 @@ class HttpSessionWebSocketRevocationIntegrationTest {
     @Autowired StudyRoomChatMessageRepository chats;
     @Autowired SimpMessagingTemplate broker;
     @Autowired HandshakeGate handshakeGate;
+    @Autowired SessionController sessionController;
     @MockitoSpyBean WebSocketSessionRegistry sessionRegistry;
     private final HttpClient http = HttpClient.newHttpClient();
     private WebSocketStompClient client;
@@ -173,10 +180,39 @@ class HttpSessionWebSocketRevocationIntegrationTest {
     }
 
     HttpResponse<Void> post(String path, String cookie) throws Exception {
+        var csrf = bootstrap(cookie);
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.noBody());
-        if (cookie != null) request.header(HttpHeaders.COOKIE, cookie);
+                .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.noBody())
+                .header(HttpHeaders.COOKIE, csrf.cookies())
+                .header("X-XSRF-TOKEN", csrf.token());
         return http.send(request.build(), HttpResponse.BodyHandlers.discarding());
+    }
+
+    record CsrfCookies(String cookies, String token) {}
+
+    CsrfCookies bootstrap(String sessionCookie) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/csrf"))
+                .timeout(Duration.ofSeconds(15)).GET();
+        if (sessionCookie != null) request.header(HttpHeaders.COOKIE, sessionCookie);
+        var response = http.send(request.build(), HttpResponse.BodyHandlers.discarding());
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.headers().firstValue("cache-control")).hasValue("no-store");
+        String csrfCookie = response.headers().allValues("set-cookie").stream()
+                .map(v -> v.split(";", 2)[0]).filter(v -> v.startsWith("XSRF-TOKEN="))
+                .findFirst().orElseThrow();
+        String token = java.net.URLDecoder.decode(csrfCookie.substring("XSRF-TOKEN=".length()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(token).isNotBlank();
+        return new CsrfCookies(sessionCookie == null ? csrfCookie : sessionCookie + "; " + csrfCookie, token);
+    }
+
+    HttpResponse<String> rawMutation(String method, String path, String cookie, String token, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(15)).header(HttpHeaders.COOKIE, cookie)
+                .header(HttpHeaders.CONTENT_TYPE, "application/json")
+                .method(method, HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) request.header("X-XSRF-TOKEN", token);
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     String login() throws Exception {
@@ -218,6 +254,56 @@ class HttpSessionWebSocketRevocationIntegrationTest {
         await().atMost(Duration.ofSeconds(12)).untilAsserted(() -> assertThat(session.isConnected()).isFalse());
     }
 
+    @Test void realHttpCsrfRejectionHasNoDatabaseOrLogoutSideEffects() throws Exception {
+        String cookie = login();
+        var socket = connect(cookie);
+        var csrf = bootstrap(cookie); // fresh token after the test-only login
+        String path = "/api/study-rooms/" + roomId;
+        String body = "{\"name\":\"csrf updated\",\"description\":\"synthetic\"}";
+        String originalName = rooms.findById(roomId).name();
+        var missing = rawMutation("PATCH", path, cookie, null, body);
+        var mismatch = rawMutation("PATCH", path, csrf.cookies(), "fixture-mismatch", body);
+        for (var rejected : List.of(missing, mismatch)) {
+            assertThat(rejected.statusCode()).isEqualTo(403);
+            assertThat(rejected.body()).contains("CSRF_INVALID").doesNotContain(csrf.token(), "fixture-mismatch");
+        }
+        assertThat(rooms.findById(roomId).name()).isEqualTo(originalName);
+        assertThat(rawMutation("PATCH", path, csrf.cookies(), csrf.token(), body).statusCode()).isEqualTo(200);
+        assertThat(rooms.findById(roomId).name()).isEqualTo("csrf updated");
+
+        assertThat(rawMutation("POST", "/api/logout", cookie, null, "").statusCode()).isEqualTo(403);
+        assertThat(rawMutation("POST", "/api/logout", csrf.cookies(), "fixture-mismatch", "").statusCode()).isEqualTo(403);
+        assertThat(socket.isConnected()).isTrue();
+        subscribe(socket); // still authorized and receiving after rejected logout
+        assertThat(post("/api/logout", cookie).statusCode()).isEqualTo(204);
+        assertClosed(socket);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"different-site", "different-port"})
+    void realHandshakeRejectsOtherOriginsWithoutRegistering(String kind) throws Exception {
+        String cookie = login();
+        String origin = kind.equals("different-site") ? "https://external.example.invalid"
+                : "http://localhost:" + (port == 65535 ? port - 1 : port + 1);
+        clearInvocations(sessionRegistry);
+        try {
+            var socket = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(15))
+                    .header(HttpHeaders.COOKIE, cookie).header(HttpHeaders.ORIGIN, origin)
+                    .buildAsync(URI.create("ws://localhost:" + port + "/ws"), new java.net.http.WebSocket.Listener() {})
+                    .get(20, TimeUnit.SECONDS);
+            socket.abort();
+            fail("Cross-origin upgrade unexpectedly succeeded");
+        } catch (ExecutionException rejected) {
+            assertThat(rejected.getCause()).isInstanceOf(WebSocketHandshakeException.class);
+            var handshake = (WebSocketHandshakeException) rejected.getCause();
+            assertThat(handshake.getResponse().statusCode()).isEqualTo(403);
+        }
+        verify(sessionRegistry, never()).register(any());
+        // The same authenticated cookie succeeds through the existing same-origin STOMP path.
+        assertThat(connect(cookie).isConnected()).isTrue();
+        verify(sessionRegistry, timeout(2000).times(1)).register(any());
+    }
+
     @Test void logoutClosesConnectionAndPreventsReceiveAndChatWrite() throws Exception {
         String cookie = login();
         var socket = connect(cookie);
@@ -256,7 +342,13 @@ class HttpSessionWebSocketRevocationIntegrationTest {
         subscribe(socket);
         assertThat(post("/__revocation/expire-soon", cookie).statusCode()).isEqualTo(204);
         // No invalidate/event injection or HTTP request after setting timeout: Tomcat's sweep expires it.
-        await().atMost(Duration.ofSeconds(35)).untilAsserted(() -> assertThat(socket.isConnected()).isFalse());
+        await().atMost(Duration.ofSeconds(35)).untilAsserted(() -> {
+            // A closed transport alone does not prove that HTTP session expiry has completed.
+            // Reading creation time neither sends a request nor extends the idle timeout.
+            assertThatThrownBy(() -> sessionController.expiringSession.getCreationTime())
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(socket.isConnected()).isFalse();
+        });
         assertThatThrownBy(() -> connect(cookie)).isInstanceOf(Exception.class);
     }
 

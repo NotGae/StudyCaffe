@@ -10,6 +10,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.savedrequest.NullRequestCache;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
+import org.springframework.security.web.csrf.CsrfException;
 
 @Configuration
 @RequiredArgsConstructor
@@ -22,13 +24,14 @@ public class SecurityConfig {
             throws Exception {
 
         http
-                .csrf(csrf -> csrf.disable())
+                .csrf(csrf -> csrf.spa())
 
                 .requestCache(cache -> cache
                         .requestCache(new NullRequestCache())
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/csrf").permitAll()
                         // OAuth 시작 / callback
                         .requestMatchers(
                                 "/oauth2/**",
@@ -84,6 +87,20 @@ public class SecurityConfig {
 
                 // 인증 안 된 API 요청은 redirect하지 않고 401
                 .exceptionHandling(exception -> exception
+                        .accessDeniedHandler((request, response, denied) -> {
+                            if (denied instanceof CsrfException) {
+                                response.setStatus(HttpStatus.FORBIDDEN.value());
+                                response.setContentType("application/problem+json");
+                                response.setCharacterEncoding("UTF-8");
+                                response.setHeader("Cache-Control", "no-store");
+                                // Fixed ProblemDetail fields: never serialize the exception's token values.
+                                response.getWriter().write("""
+                                        {"type":"about:blank","title":"CSRF_INVALID","status":403,"detail":"CSRF token is missing or invalid."}
+                                        """);
+                            } else {
+                                new AccessDeniedHandlerImpl().handle(request, response, denied);
+                            }
+                        })
                         .authenticationEntryPoint(
                                 new HttpStatusEntryPoint(
                                         HttpStatus.UNAUTHORIZED

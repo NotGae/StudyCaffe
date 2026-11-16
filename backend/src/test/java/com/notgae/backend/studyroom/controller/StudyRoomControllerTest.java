@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -85,7 +86,7 @@ class StudyRoomControllerTest {
     @Test
     @DisplayName("비로그인 사용자는 스터디룸을 생성할 수 없다")
     void create_unauthenticated() throws Exception {
-        mockMvc.perform(post("/api/study-rooms")
+        mockMvc.perform(post("/api/study-rooms").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"알고리즘 스터디\",\"capacity\":5}"))
                 .andExpect(status().isUnauthorized());
@@ -95,7 +96,7 @@ class StudyRoomControllerTest {
     @Test
     @DisplayName("비로그인 사용자는 스터디룸에 가입할 수 없다")
     void join_unauthenticated() throws Exception {
-        mockMvc.perform(post("/api/study-rooms/1/join"))
+        mockMvc.perform(post("/api/study-rooms/1/join").with(csrf()))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(studyRoomService);
     }
@@ -103,7 +104,7 @@ class StudyRoomControllerTest {
     @Test
     @DisplayName("비로그인 사용자는 스터디룸을 수정할 수 없다")
     void update_unauthenticated() throws Exception {
-        mockMvc.perform(patch("/api/study-rooms/1")
+        mockMvc.perform(patch("/api/study-rooms/1").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"수정된 스터디\"}"))
                 .andExpect(status().isUnauthorized());
@@ -113,7 +114,7 @@ class StudyRoomControllerTest {
     @Test
     @DisplayName("비로그인 사용자는 스터디룸에서 탈퇴할 수 없다")
     void leave_unauthenticated() throws Exception {
-        mockMvc.perform(delete("/api/study-rooms/1/members/me"))
+        mockMvc.perform(delete("/api/study-rooms/1/members/me").with(csrf()))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(studyRoomService);
     }
@@ -121,7 +122,7 @@ class StudyRoomControllerTest {
     @Test
     @DisplayName("비로그인 사용자는 스터디룸을 폐쇄할 수 없다")
     void close_unauthenticated() throws Exception {
-        mockMvc.perform(delete("/api/study-rooms/1"))
+        mockMvc.perform(delete("/api/study-rooms/1").with(csrf()))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(studyRoomService);
     }
@@ -132,7 +133,7 @@ class StudyRoomControllerTest {
     void close_authenticated() throws Exception {
 
         mockMvc.perform(
-                        delete("/api/study-rooms/1")
+                        delete("/api/study-rooms/1").with(csrf())
                                 .with(signedIn())
                 )
                 .andExpect(status().isNoContent());
@@ -147,7 +148,7 @@ class StudyRoomControllerTest {
     void leave_authenticated() throws Exception {
 
         mockMvc.perform(
-                        delete("/api/study-rooms/1/members/me")
+                        delete("/api/study-rooms/1/members/me").with(csrf())
                                 .with(signedIn())
                 )
                 .andExpect(status().isNoContent());
@@ -213,7 +214,7 @@ class StudyRoomControllerTest {
         UUID memberId = UUID.randomUUID();
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/join")
+                        post("/api/study-rooms/3/join").with(csrf())
                                 .with(authentication(signedIn(memberId)))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
@@ -236,7 +237,7 @@ class StudyRoomControllerTest {
         UUID memberId = UUID.randomUUID();
 
         mockMvc.perform(
-                        post("/api/study-rooms/3/join")
+                        post("/api/study-rooms/3/join").with(csrf())
                                 .with(authentication(signedIn(memberId)))
                 )
                 .andExpect(status().isOk());

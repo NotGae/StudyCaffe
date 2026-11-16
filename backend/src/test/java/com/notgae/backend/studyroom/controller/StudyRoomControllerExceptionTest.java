@@ -27,6 +27,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -80,7 +81,7 @@ class StudyRoomControllerExceptionTest {
         doThrow(new BusinessException(ErrorCode.ROOM_OWNER_ONLY))
                 .when(studyRoomService).close(eq(1L), eq(MEMBER_ID));
 
-        mockMvc.perform(delete("/api/study-rooms/1")
+        mockMvc.perform(delete("/api/study-rooms/1").with(csrf())
                         .with(authentication(signedIn())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
@@ -93,7 +94,7 @@ class StudyRoomControllerExceptionTest {
         doThrow(new BusinessException(ErrorCode.ROOM_HAS_MEMBERS))
                 .when(studyRoomService).close(eq(1L), eq(MEMBER_ID));
 
-        mockMvc.perform(delete("/api/study-rooms/1")
+        mockMvc.perform(delete("/api/study-rooms/1").with(csrf())
                         .with(authentication(signedIn())))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))

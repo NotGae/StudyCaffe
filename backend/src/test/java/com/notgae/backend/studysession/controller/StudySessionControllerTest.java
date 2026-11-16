@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -73,7 +74,7 @@ class StudySessionControllerTest {
     @Test
     @DisplayName("비로그인 사용자의 공부 시작 요청은 401")
     void start_unauthenticated() throws Exception {
-        mockMvc.perform(post("/api/study-sessions")
+        mockMvc.perform(post("/api/study-sessions").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"roomId\":7}"))
                 .andExpect(status().isUnauthorized());
@@ -92,7 +93,7 @@ class StudySessionControllerTest {
     @DisplayName("비로그인 사용자의 일시정지·재개·종료 요청은 401")
     void transitions_unauthenticated() throws Exception {
         for (String action : List.of("pause", "resume", "finish")) {
-            mockMvc.perform(post("/api/study-sessions/{id}/{action}", SESSION_ID, action))
+            mockMvc.perform(post("/api/study-sessions/{id}/{action}", SESSION_ID, action).with(csrf()))
                     .andExpect(status().isUnauthorized());
         }
         verifyNoInteractions(studySessionService);
@@ -104,7 +105,7 @@ class StudySessionControllerTest {
         when(studySessionService.start(ROOM_ID, MEMBER_ID))
                 .thenReturn(response(StudySessionStatus.STUDYING));
 
-        mockMvc.perform(post("/api/study-sessions")
+        mockMvc.perform(post("/api/study-sessions").with(csrf())
                         .with(authentication(signedIn()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"roomId\":7}"))
@@ -121,7 +122,7 @@ class StudySessionControllerTest {
     @DisplayName("roomId 누락/음수/0은 400")
     void start_invalidRoomId() throws Exception {
         for (String body : List.of("{}", "{\"roomId\":0}", "{\"roomId\":-1}")) {
-            mockMvc.perform(post("/api/study-sessions")
+            mockMvc.perform(post("/api/study-sessions").with(csrf())
                             .with(authentication(signedIn()))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body))
@@ -136,7 +137,7 @@ class StudySessionControllerTest {
         when(studySessionService.pause(SESSION_ID, MEMBER_ID))
                 .thenReturn(response(StudySessionStatus.PAUSED));
 
-        mockMvc.perform(post("/api/study-sessions/{id}/pause", SESSION_ID)
+        mockMvc.perform(post("/api/study-sessions/{id}/pause", SESSION_ID).with(csrf())
                         .with(authentication(signedIn())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAUSED"))
@@ -150,7 +151,7 @@ class StudySessionControllerTest {
         when(studySessionService.resume(SESSION_ID, MEMBER_ID))
                 .thenReturn(response(StudySessionStatus.STUDYING));
 
-        mockMvc.perform(post("/api/study-sessions/{id}/resume", SESSION_ID)
+        mockMvc.perform(post("/api/study-sessions/{id}/resume", SESSION_ID).with(csrf())
                         .with(authentication(signedIn())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("STUDYING"));
@@ -163,7 +164,7 @@ class StudySessionControllerTest {
         when(studySessionService.finish(SESSION_ID, MEMBER_ID))
                 .thenReturn(response(StudySessionStatus.COMPLETED));
 
-        mockMvc.perform(post("/api/study-sessions/{id}/finish", SESSION_ID)
+        mockMvc.perform(post("/api/study-sessions/{id}/finish", SESSION_ID).with(csrf())
                         .with(authentication(signedIn())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"))

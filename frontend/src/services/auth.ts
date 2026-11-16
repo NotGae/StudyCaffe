@@ -1,3 +1,6 @@
+import { apiFetch, ApiError } from "./api.ts";
+import { ensureCsrf } from "./csrf.ts";
+
 // Vite/nginx forwards these same-origin OAuth requests to the backend.
 export const loginProviders = [
   {
@@ -19,6 +22,7 @@ export type AuthData = { authStatus: AuthStatus; member: Member | null };
 
 export async function getAuth(signal?: AbortSignal): Promise<AuthData> {
   try {
+    await ensureCsrf(signal);
     const response = await fetch("/api/me", {
       credentials: "include",
       cache: "no-store",
@@ -41,8 +45,12 @@ export async function getAuthStatus(signal?: AbortSignal): Promise<AuthStatus> {
 }
 
 export async function logout(): Promise<void> {
-  const response = await fetch("/api/logout", { method: "POST", credentials: "include", redirect: "error" });
-  if (response.status !== 204) throw new Error(`로그아웃에 실패했습니다 (${response.status}). 다시 시도해 주세요.`);
+  try {
+    await apiFetch<void>("/logout", { method: "POST" }, 204);
+  } catch (error) {
+    if (error instanceof ApiError) throw new ApiError(error.status, error.code, `로그아웃에 실패했습니다 (${error.status}). ${error.message}`);
+    throw error;
+  }
   const auth = await getAuth();
   if (auth.authStatus !== "anonymous") throw new Error("세션 종료를 확인하지 못했습니다. 다시 확인해 주세요.");
 }

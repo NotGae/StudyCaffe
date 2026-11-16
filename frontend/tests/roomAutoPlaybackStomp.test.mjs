@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createChat } from '../src/services/studyRoomChat.ts';
+import { csrfCookieFixture } from './csrf-fixture.mjs';
+
+csrfCookieFixture();
 
 const playback = (revision=1)=>({roomId:3,status:'STOPPED',videoId:null,basePositionMs:0,anchorAt:null,currentPositionMs:0,revision,serverTime:'2026-11-06T01:00:00Z'});
 const auto = (revision=1,autoPlaybackRevision=0)=>({roomId:3,autoPlaybackEnabled:false,stopReason:'NONE',status:'STOPPED',playbackItemId:null,videoId:null,currentPositionMs:0,revision,autoPlaybackRevision,serverTime:'2026-11-06T01:00:00Z'});
@@ -44,6 +47,7 @@ test('auto command requires live shared STOMP session and uses current double re
  t.mock.method(globalThis,'fetch',async (url,init={}) => {
    if(url.endsWith('/auto-playback') || url.endsWith('/auto-playback/start')) {
      if(init.method==='POST') {
+       assert.equal(init.headers.get('X-XSRF-TOKEN'), 'fixture-token');
        requests.push({url,rev:init.headers.get('X-Playback-Revision'),autoRev:init.headers.get('X-Auto-Playback-Revision')});
        return Response.json({...auto(2,1),autoPlaybackEnabled:true});
      }

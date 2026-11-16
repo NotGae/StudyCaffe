@@ -1,3 +1,5 @@
+import { csrfCookieFixture } from './csrf-fixture.mjs';
+csrfCookieFixture();
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rooms, privateRoomPasswordError, isRoomAvailable, isPrivateRoom } from '../src/services/studyRooms.ts';

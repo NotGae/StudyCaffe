@@ -1,3 +1,5 @@
+import { csrfCookieFixture } from './csrf-fixture.mjs';
+csrfCookieFixture();
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { banRoomMember, unbanRoomMember, fetchRoomBans, parseRoomBans, createRoomBanList, banFeedback } from '../src/services/roomBans.ts';

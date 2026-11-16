@@ -1,5 +1,7 @@
 package com.notgae.backend.realtime;
 
+import static com.notgae.backend.support.HttpCsrfTestSupport.withCsrf;
+
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
@@ -361,7 +363,7 @@ class StudyRoomOwnerOfflineNetworkIntegrationTest {
 
         HttpResponse<Void> response =
                 HttpClient.newHttpClient().send(
-                        request,
+                        withCsrf(request),
                         HttpResponse.BodyHandlers.discarding()
                 );
 
