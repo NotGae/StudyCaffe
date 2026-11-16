@@ -142,24 +142,6 @@ Spring Data Repository. 파생 쿼리·명시적 JPQL/SQL·잠금 조건으로 �
 
 OAuth 회원 영속화 및 현재 회원 API.
 
-### MemberCommandService.java
-
-소스: [backend/src/main/java/com/notgae/backend/member/service/MemberCommandService.java](../../backend/src/main/java/com/notgae/backend/member/service/MemberCommandService.java)
-
-미구현 명령 서비스 초안. registerMember()는 현재 return만 수행하며 실제 OAuth 회원 생성·갱신은 OAuthMemberService가 처리한다.
-
-타입: `CLASS MemberCommandService @Service @RequiredArgsConstructor public`
-
-<details><summary>필드·record 구성요소·enum 상수</summary>
-
-- `private final MemberRepository memberRepository`
-
-</details>
-
-| 선언 / 위치 | 처리·조건·반환 |
-| --- | --- |
-| `public void registerMember()`<br>[backend/src/main/java/com/notgae/backend/member/service/MemberCommandService.java:14](../../backend/src/main/java/com/notgae/backend/member/service/MemberCommandService.java#L14) | 반환: `` |
-
 ### MemberQueryService.java
 
 소스: [backend/src/main/java/com/notgae/backend/member/service/MemberQueryService.java](../../backend/src/main/java/com/notgae/backend/member/service/MemberQueryService.java)

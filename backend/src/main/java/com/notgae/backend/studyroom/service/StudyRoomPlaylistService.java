@@ -2,7 +2,6 @@ package com.notgae.backend.studyroom.service;
 
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.global.exception.ErrorCode;
-import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.event.StudyRoomAutoPlaybackSettingsChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaylistChangedEvent;
@@ -41,11 +40,8 @@ public class StudyRoomPlaylistService {
     private final StudyRoomPlaylistItemRepository playlistRepository;
     private final StudyRoomPlaylistAddTxService addTxService;
     private final YoutubeVideoMetadataClient youtubeClient;
-    private final MemberRepository memberRepository;
     private final JdbcTemplate jdbcTemplate;
     private final ApplicationEventPublisher eventPublisher;
-
-    private final StudyRoomPlaylistFinishService finishService;
 
     private final Clock clock;
     // =========================================

@@ -3,7 +3,6 @@ package com.notgae.backend.studyroom.service;
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.global.exception.ErrorCode;
 import com.notgae.backend.member.domain.Member;
-import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.event.StudyRoomAutoPlaybackSettingsChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaylistChangedEvent;
@@ -59,12 +58,10 @@ class StudyRoomPlaylistServiceTest {
     @Mock StudyRoomRepository roomRepository;
     @Mock StudyRoomMemberRepository roomMemberRepository;
     @Mock StudyRoomPlaylistItemRepository playlistRepository;
-    @Mock MemberRepository memberRepository;
     @Mock JdbcTemplate jdbcTemplate;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock StudyRoomPlaylistAddTxService addTxService;
     @Mock YoutubeVideoMetadataClient youtubeClient;
-    @Mock StudyRoomPlaylistFinishService finishService;
     @Mock Clock clock;
 
     @InjectMocks StudyRoomPlaylistService service;
