@@ -5,6 +5,9 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaylistChangedEvent;
 
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newRoom;
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newItem;
+
 import com.notgae.backend.studyroom.domain.*;
 import com.notgae.backend.studyroom.repository.*;
 
@@ -16,7 +19,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -57,32 +59,21 @@ class StudyRoomQueuePlaybackServiceTest {
 
         Member owner = mock(Member.class);
 
-        room = StudyRoom.builder()
-                .owner(owner)
-                .name("FIFO 대기열 테스트")
-                .description("자동재생 검증")
-                .capacity(5)
-                .build();
-
-        ReflectionTestUtils.setField(
-                room,
-                "id",
-                ROOM_ID
+        room = newRoom(
+                ROOM_ID,
+                owner,
+                "FIFO 대기열 테스트",
+                "자동재생 검증"
         );
 
         room.changeWatchEnabled(true);
 
-        item = StudyRoomPlaylistItem.of(
+        item = newItem(
                 room,
                 owner,
+                ITEM_ID,
                 VIDEO_ID,
                 0L
-        );
-
-        ReflectionTestUtils.setField(
-                item,
-                "id",
-                ITEM_ID
         );
 
         item.setValidatedMetadata(

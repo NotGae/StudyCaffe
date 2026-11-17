@@ -17,6 +17,8 @@ import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
 import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newRoom;
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,7 +28,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
@@ -83,14 +84,12 @@ class StudyRoomPlaylistServiceTest {
                         Instant.parse("2026-11-05T09:00:00Z")
                 );
 
-        room = StudyRoom.builder()
-                .owner(owner)
-                .name("유튜브 공동 재생목록")
-                .description("서비스 테스트")
-                .capacity(5)
-                .build();
-
-        ReflectionTestUtils.setField(room, "id", ROOM_ID);
+        room = newRoom(
+                ROOM_ID,
+                owner,
+                "유튜브 공동 재생목록",
+                "서비스 테스트"
+        );
     }
 
     /** 설정 변경/삭제/순서 변경 메서드에만 사용하는 DB 접근 Stub. */
@@ -231,15 +230,13 @@ class StudyRoomPlaylistServiceTest {
         room.changeWatchEnabled(true);
         stubLockedRoom(MEMBER_ID);
 
-        StudyRoomPlaylistItem item =
-                StudyRoomPlaylistItem.of(
-                        room,
-                        owner,
-                        "dQw4w9WgXcQ",
-                        0
-                );
-
-        ReflectionTestUtils.setField(item, "id", 12L);
+        StudyRoomPlaylistItem item = newItem(
+                room,
+                owner,
+                12L,
+                VIDEO_ID,
+                0L
+        );
 
         when(playlistRepository.findByIdAndRoom_Id(
                 12L,
@@ -267,24 +264,21 @@ class StudyRoomPlaylistServiceTest {
         room.changeWatchEnabled(true);
         stubLockedRoom(OWNER_ID);
 
-        StudyRoomPlaylistItem first =
-                StudyRoomPlaylistItem.of(
-                        room,
-                        owner,
-                        "dQw4w9WgXcQ",
-                        0L
-                );
+        StudyRoomPlaylistItem first = newItem(
+                room,
+                owner,
+                10L,
+                VIDEO_ID,
+                0L
+        );
 
-        StudyRoomPlaylistItem second =
-                StudyRoomPlaylistItem.of(
-                        room,
-                        member,
-                        "jNQXAC9IVRw",
-                        1L
-                );
-
-        ReflectionTestUtils.setField(first, "id", 10L);
-        ReflectionTestUtils.setField(second, "id", 20L);
+        StudyRoomPlaylistItem second = newItem(
+                room,
+                member,
+                20L,
+                "jNQXAC9IVRw",
+                1L
+        );
 
         when(playlistRepository
                 .findByRoom_IdOrderBySortOrderAscIdAsc(ROOM_ID))
@@ -692,26 +686,18 @@ class StudyRoomPlaylistServiceTest {
 
     private StudyRoomPlaylistItem queuedItem(Member requester) {
 
-        // 영상 생성 Fixture는 같이보기 활성화가 선행되어야 한다.
+        // 기존 테스트 조건 유지
         if (!room.isWatchEnabled()) {
             room.changeWatchEnabled(true);
         }
 
-        StudyRoomPlaylistItem item =
-                StudyRoomPlaylistItem.of(
-                        room,
-                        requester,
-                        VIDEO_ID,
-                        0L
-                );
-
-        ReflectionTestUtils.setField(
-                item,
-                "id",
-                12L
+        return newItem(
+                room,
+                requester,
+                12L,
+                VIDEO_ID,
+                0L
         );
-
-        return item;
     }
 
     private void stubDeleteItem(

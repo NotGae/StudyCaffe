@@ -5,6 +5,9 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaylistChangedEvent;
 
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newRoom;
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newItem;
+
 import com.notgae.backend.studyroom.domain.*;
 import com.notgae.backend.studyroom.repository.*;
 
@@ -75,31 +78,24 @@ class StudyRoomPlaylistFinishServiceTest {
         lenient().when(owner.getId())
                 .thenReturn(OWNER_ID);
 
-        room = StudyRoom.builder()
-                .owner(owner)
-                .name("영상 종료 처리 테스트")
-                .description("이력 및 revision 검증")
-                .capacity(5)
-                .build();
-
-        ReflectionTestUtils.setField(
-                room, "id", ROOM_ID
+        room = newRoom(
+                ROOM_ID,
+                owner,
+                "영상 종료 처리 테스트",
+                "이력 및 revision 검증"
         );
 
         room.changeWatchEnabled(true);
 
-        item = StudyRoomPlaylistItem.of(
+        item = newItem(
                 room,
                 owner,
+                ITEM_ID,
                 VIDEO_ID,
                 0L
         );
 
-        ReflectionTestUtils.setField(
-                item, "id", ITEM_ID
-        );
-
-        // 실제 DB에서는 JPA Auditing이 설정하는 시각
+        // JPA Auditing으로 저장되는 createdAt 시각 재현
         ReflectionTestUtils.setField(
                 item,
                 "createdAt",
