@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -22,10 +23,11 @@ import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
-public class StudyRoomPlaybackCompletionScanService {
+public class StudyRoomPlaybackScanService  {
 
     private final StudyRoomRepository roomRepository;
     private final Clock clock;
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * 읽기 전용 후보 조회.
@@ -141,5 +143,69 @@ public class StudyRoomPlaybackCompletionScanService {
             int scannedCount,
             long lastScannedId,
             List<DuePlayback> duePlaybacks
+    ) {}
+
+
+    /**
+     * 자동재생 가능한 유휴 방 후보를 조회한다.
+     * 실제 시작 여부는 방장 온라인 검사와 DB 잠금 이후 결정한다.
+     */
+    @Transactional(readOnly = true)
+    public IdleScanBatch scanIdleAfter(long afterId, int batchSize) {
+        if (afterId < 0 || batchSize < 1 || batchSize > 1000) {
+            throw new IllegalArgumentException(
+                    "스캔 범위가 올바르지 않습니다."
+            );
+        }
+
+        List<IdleCandidate> candidates = jdbcTemplate.query(
+                """
+                SELECT
+                    r.id AS room_id,
+                    r.playback_revision
+                FROM study_rooms r
+                WHERE r.id > ?
+                  AND r.status = 'ACTIVE'
+                  AND r.watch_enabled = true
+                  AND r.auto_playback_enabled = true
+                  AND r.playback_status = 'STOPPED'
+                  AND r.playback_item_id IS NULL
+                  AND EXISTS (
+                      SELECT 1
+                      FROM study_room_playlist_items i
+                      WHERE i.room_id = r.id
+                        AND i.queue_status = 'QUEUED'
+                  )
+                ORDER BY r.id ASC
+                LIMIT ?
+                """,
+                (rs, rowNum) -> new IdleCandidate(
+                        rs.getLong("room_id"),
+                        rs.getLong("playback_revision")
+                ),
+                afterId,
+                batchSize
+        );
+
+        long lastId = candidates.isEmpty()
+                ? afterId
+                : candidates.getLast().roomId();
+
+        return new IdleScanBatch(
+                candidates.size(),
+                lastId,
+                List.copyOf(candidates)
+        );
+    }
+
+    public record IdleCandidate(
+            Long roomId,
+            long expectedRevision
+    ) {}
+
+    public record IdleScanBatch(
+            int scannedCount,
+            long lastScannedId,
+            List<IdleCandidate> candidates
     ) {}
 }

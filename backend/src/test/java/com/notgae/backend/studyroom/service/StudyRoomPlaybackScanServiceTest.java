@@ -19,11 +19,16 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.mockito.ArgumentMatchers;
+import org.mockito.ArgumentCaptor;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-class StudyRoomPlaybackCompletionScanServiceTest {
+class StudyRoomPlaybackScanServiceTest  {
 
     private static final Long ROOM_ID = 3L;
     private static final Long ITEM_ID = 10L;
@@ -37,7 +42,10 @@ class StudyRoomPlaybackCompletionScanServiceTest {
     @Mock
     StudyRoomRepository roomRepository;
 
-    private StudyRoomPlaybackCompletionScanService service;
+    @Mock
+    JdbcTemplate jdbcTemplate;
+
+    private StudyRoomPlaybackScanService service;
 
     private StudyRoom room;
     private StudyRoomPlaylistItem item;
@@ -77,9 +85,10 @@ class StudyRoomPlaybackCompletionScanServiceTest {
                 "테스트 채널"
         );
 
-        service = new StudyRoomPlaybackCompletionScanService(
+        service = new StudyRoomPlaybackScanService(
                 roomRepository,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                jdbcTemplate
         );
     }
 
@@ -117,7 +126,7 @@ class StudyRoomPlaybackCompletionScanServiceTest {
 
         assertThat(result.duePlaybacks())
                 .containsExactly(
-                        new StudyRoomPlaybackCompletionScanService
+                        new StudyRoomPlaybackScanService
                                 .DuePlayback(
                                 ROOM_ID,
                                 ITEM_ID,
@@ -201,4 +210,59 @@ class StudyRoomPlaybackCompletionScanServiceTest {
 
         verifyNoInteractions(roomRepository);
     }
+
+
+    @Test
+    void idleScan_returnsCandidatesAndPreservesQueryFilters() {
+        var candidate = new StudyRoomPlaybackScanService.IdleCandidate(
+                3L, 2L
+        );
+
+        when(jdbcTemplate.query(
+                anyString(),
+                ArgumentMatchers.<RowMapper<StudyRoomPlaybackScanService.IdleCandidate>>any(),
+                eq(0L),
+                eq(10)
+        )).thenReturn(List.of(candidate));
+
+        var result = service.scanIdleAfter(0L, 10);
+
+        assertThat(result.scannedCount()).isEqualTo(1);
+        assertThat(result.lastScannedId()).isEqualTo(3L);
+        assertThat(result.candidates()).containsExactly(candidate);
+
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).query(
+                sql.capture(),
+                ArgumentMatchers.<RowMapper<StudyRoomPlaybackScanService.IdleCandidate>>any(),
+                eq(0L),
+                eq(10)
+        );
+
+        assertThat(sql.getValue()).contains(
+                "r.status = 'ACTIVE'",
+                "r.watch_enabled = true",
+                "r.auto_playback_enabled = true",
+                "r.playback_status = 'STOPPED'",
+                "r.playback_item_id IS NULL",
+                "i.queue_status = 'QUEUED'",
+                "ORDER BY r.id ASC",
+                "LIMIT ?"
+        );
+    }
+
+    @Test
+    void idleScan_rejectsInvalidRangeBeforeQuery() {
+        assertThatThrownBy(() -> service.scanIdleAfter(-1L, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> service.scanIdleAfter(0L, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> service.scanIdleAfter(0L, 1001))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(jdbcTemplate);
+    }
+
 }

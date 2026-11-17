@@ -18,9 +18,8 @@ import org.springframework.stereotype.Component;
 )
 public class StudyRoomPlaybackCompletionScheduler {
 
-    private final StudyRoomPlaybackCompletionScanService completionScanService;
+    private final StudyRoomPlaybackScanService scanService;
     private final StudyRoomPlaylistFinishService finishService;
-    private final StudyRoomIdleAutoPlaybackScanService idleScanService;
     private final StudyRoomOnlineQueuePlaybackService onlineQueueService;
     private final StudyRoomRecoveryGate recoveryGate;
 
@@ -30,9 +29,8 @@ public class StudyRoomPlaybackCompletionScheduler {
     private long lastIdleRoomId = 0L;
 
     public StudyRoomPlaybackCompletionScheduler(
-            StudyRoomPlaybackCompletionScanService completionScanService,
+            StudyRoomPlaybackScanService scanService,
             StudyRoomPlaylistFinishService finishService,
-            StudyRoomIdleAutoPlaybackScanService idleScanService,
             StudyRoomOnlineQueuePlaybackService onlineQueueService,
 
             @Value("${notgae.playlist.completion.batch-size:100}")
@@ -46,9 +44,8 @@ public class StudyRoomPlaybackCompletionScheduler {
             );
         }
 
-        this.completionScanService = completionScanService;
+        this.scanService = scanService;
         this.finishService = finishService;
-        this.idleScanService = idleScanService;
         this.onlineQueueService = onlineQueueService;
         this.batchSize = batchSize;
         this.recoveryGate = recoveryGate;
@@ -103,7 +100,7 @@ public class StudyRoomPlaybackCompletionScheduler {
         // 1. 서버 기준 영상 완료 처리
         // ====================================
 
-        var completionBatch = completionScanService.scanAfter(
+        var completionBatch = scanService.scanAfter(
                 lastCompletionRoomId,
                 batchSize
         );
@@ -150,7 +147,7 @@ public class StudyRoomPlaybackCompletionScheduler {
         // 2. 자동 시작 가능한 유휴 방 조회
         // ====================================
 
-        var idleBatch = idleScanService.scanAfter(
+        var idleBatch = scanService.scanIdleAfter(
                 lastIdleRoomId,
                 batchSize
         );

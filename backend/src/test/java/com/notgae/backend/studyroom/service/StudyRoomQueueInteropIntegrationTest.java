@@ -188,7 +188,7 @@ class StudyRoomQueueInteropIntegrationTest {
     StudyRoomPlaybackService playbackService;
 
     @Autowired
-    StudyRoomPlaybackCompletionScanService scanService;
+    StudyRoomPlaybackScanService scanService;
 
     @Autowired
     AdjustableClock clock;
@@ -198,9 +198,6 @@ class StudyRoomQueueInteropIntegrationTest {
 
     @Autowired
     StudyRoomOnlineQueuePlaybackService onlineQueueService;
-
-    @Autowired
-    StudyRoomIdleAutoPlaybackScanService idleScanService;
 
     @MockitoBean
     RoomJoinAttemptLimiter joinAttemptLimiter;
@@ -757,7 +754,7 @@ class StudyRoomQueueInteropIntegrationTest {
 
         assertThat(batch.duePlaybacks())
                 .containsExactly(
-                        new StudyRoomPlaybackCompletionScanService
+                        new StudyRoomPlaybackScanService
                                 .DuePlayback(
                                 roomId,
                                 a,
@@ -868,15 +865,14 @@ class StudyRoomQueueInteropIntegrationTest {
                 .isEqualTo(StudyRoomQueueFinalStatus.COMPLETED);
 
         // DB에는 다음 영상 B가 대기 중
-        var idle = idleScanService.scanAfter(
+        var idle = scanService.scanIdleAfter(
                 roomId - 1L,
                 100
         );
 
         assertThat(idle.candidates())
                 .contains(
-                        new StudyRoomIdleAutoPlaybackScanService
-                                .IdleCandidate(
+                        new StudyRoomPlaybackScanService.IdleCandidate(
                                 roomId,
                                 completed.revision()
                         )
@@ -934,15 +930,17 @@ class StudyRoomQueueInteropIntegrationTest {
             assertThat(completed.revision()).isEqualTo(2L);
 
             // 스케줄러의 유휴방 조회와 동일한 경로
-            var idle = idleScanService.scanAfter(
+            var idle = scanService.scanIdleAfter(
                     roomId - 1L,
                     100
             );
 
             assertThat(idle.candidates())
                     .contains(
-                            new StudyRoomIdleAutoPlaybackScanService
-                                    .IdleCandidate(roomId, 2L)
+                            new StudyRoomPlaybackScanService.IdleCandidate(
+                                    roomId,
+                                    2L
+                            )
                     );
 
             // B 자동 시작
