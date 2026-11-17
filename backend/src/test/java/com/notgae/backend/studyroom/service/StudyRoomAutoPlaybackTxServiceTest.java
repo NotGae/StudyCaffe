@@ -7,6 +7,9 @@ import com.notgae.backend.realtime.event.*;
 import com.notgae.backend.studyroom.domain.*;
 import com.notgae.backend.studyroom.repository.*;
 
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newRoom;
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newItem;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,7 +19,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
@@ -64,14 +66,13 @@ class StudyRoomAutoPlaybackTxServiceTest {
 
         lenient().when(owner.getId()).thenReturn(OWNER_ID);
 
-        room = StudyRoom.builder()
-                .owner(owner)
-                .name("자동재생 Revision 테스트")
-                .description("8-6-6-2")
-                .capacity(5)
-                .build();
+        room = newRoom(
+                ROOM_ID,
+                owner,
+                "자동재생 Revision 테스트",
+                "8-6-6-2"
+        );
 
-        ReflectionTestUtils.setField(room, "id", ROOM_ID);
         room.changeWatchEnabled(true);
 
         service = new StudyRoomAutoPlaybackTxService(
@@ -91,14 +92,18 @@ class StudyRoomAutoPlaybackTxServiceTest {
 
     private void startQueuedItem() {
 
-        StudyRoomPlaylistItem item = StudyRoomPlaylistItem.of(
-                room, owner, VIDEO_ID, 0L
+        StudyRoomPlaylistItem item = newItem(
+                room,
+                owner,
+                ITEM_ID,
+                VIDEO_ID,
+                0L
         );
 
-        ReflectionTestUtils.setField(item, "id", ITEM_ID);
-
         item.setValidatedMetadata(
-                120_000L, "테스트 영상", "테스트 채널"
+                120_000L,
+                "테스트 영상",
+                "테스트 채널"
         );
 
         Instant startedAt = NOW.minusSeconds(20);

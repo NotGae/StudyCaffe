@@ -13,6 +13,7 @@ import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
+import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newRoom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,13 +70,12 @@ class StudyRoomPlaylistAddTxServiceTest {
         Member owner = mock(Member.class);
         member = mock(Member.class);
 
-        room = StudyRoom.builder()
-                .owner(owner)
-                .name("영상 신청 테스트룸")
-                .description("FIFO 등록 단위 테스트")
-                .capacity(5)
-                .build();
-        ReflectionTestUtils.setField(room, "id", ROOM_ID);
+        room = newRoom(
+                ROOM_ID,
+                owner,
+                "영상 신청 테스트룸",
+                "FIFO 등록 단위 테스트"
+        );
 
         service = new StudyRoomPlaylistAddTxService(
                 roomRepository,
