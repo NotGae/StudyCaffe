@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -112,6 +113,54 @@ public class StudyRoomAutoPlaybackControlService {
     ) {
         return txService.get(roomId, memberId);
     }
+
+
+    /**
+     * 방장이 온라인인 동안에만 다음 대기열 영상을 시작한다.
+     *
+     * 스케줄러 내부에서 호출하며, 방장 오프라인이면
+     * 예외 대신 Optional.empty()를 반환한다.
+     *
+     * 이 메서드에는 @Transactional을 붙이지 않는다.
+     * Registry 락을 유지한 상태에서 별도 트랜잭션
+     * Service가 실행 및 커밋되어야 한다.
+     */
+    public Optional<StudyRoomQueuePlaybackService.QueueStartResult>
+    startNextIfOwnerOnline(
+            Long roomId,
+            long expectedRevision
+    ) {
+        Objects.requireNonNull(roomId, "roomId");
+
+        if (expectedRevision < 0) {
+            throw new IllegalArgumentException(
+                    "expectedRevision은 0 이상이어야 합니다."
+            );
+        }
+
+        UUID ownerId = roomRepository
+                .findOwnerIdForQueueStart(roomId)
+                .orElseThrow(() ->
+                        new BusinessException(ErrorCode.ROOM_NOT_FOUND)
+                );
+
+        AtomicReference<
+                Optional<StudyRoomQueuePlaybackService.QueueStartResult>
+                > result = new AtomicReference<>(Optional.empty());
+
+        registry.runIfOnline(
+                ownerId,
+                () -> result.set(
+                        queuePlaybackService.startNextIfIdle(
+                                roomId,
+                                expectedRevision
+                        )
+                )
+        );
+
+        return result.get();
+    }
+
 
     private <T> T executeWhileOwnerOnline(
             Long roomId,

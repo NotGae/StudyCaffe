@@ -33,7 +33,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
     StudyRoomPlaylistFinishService finishService;
 
     @Mock
-    StudyRoomOnlineQueuePlaybackService onlineQueueService;
+    StudyRoomAutoPlaybackControlService autoPlaybackControlService;
 
     private StudyRoomPlaybackCompletionScheduler scheduler;
 
@@ -43,7 +43,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         scheduler = new StudyRoomPlaybackCompletionScheduler(
                 scanService,
                 finishService,
-                onlineQueueService,
+                autoPlaybackControlService,
                 2,
                 new StudyRoomRecoveryGate(false)
         );
@@ -268,7 +268,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                         )
                 );
 
-        when(onlineQueueService.startNextIfOwnerOnline(3L, 2L))
+        when(autoPlaybackControlService.startNextIfOwnerOnline(3L, 2L))
                 .thenReturn(
                         Optional.of(
                                 new StudyRoomQueuePlaybackService.QueueStartResult(
@@ -287,13 +287,13 @@ class StudyRoomPlaybackCompletionSchedulerTest {
 
         var ordered = inOrder(
                 finishService,
-                onlineQueueService
+                autoPlaybackControlService
         );
 
         ordered.verify(finishService)
                 .completeIfElapsed(3L, 1L);
 
-        ordered.verify(onlineQueueService)
+        ordered.verify(autoPlaybackControlService)
                 .startNextIfOwnerOnline(3L, 2L);
     }
 
@@ -334,7 +334,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                 );
 
         // 방장 온라인 확인 단계에서 시작 거부
-        when(onlineQueueService.startNextIfOwnerOnline(3L, 2L))
+        when(autoPlaybackControlService.startNextIfOwnerOnline(3L, 2L))
                 .thenReturn(Optional.empty());
 
         var result = scheduler.runOnce();
@@ -363,7 +363,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         when(scanService.scanIdleAfter(0L, 2))
                 .thenReturn(idleBatch);
 
-        when(onlineQueueService.startNextIfOwnerOnline(3L, 2L))
+        when(autoPlaybackControlService.startNextIfOwnerOnline(3L, 2L))
                 .thenThrow(
                         new IllegalStateException("임시 DB 장애")
                 )
@@ -388,7 +388,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         assertThat(second.startedCount()).isEqualTo(1);
         assertThat(second.failedCount()).isZero();
 
-        verify(onlineQueueService, times(2))
+        verify(autoPlaybackControlService, times(2))
                 .startNextIfOwnerOnline(3L, 2L);
     }
 
@@ -401,7 +401,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                 new StudyRoomPlaybackCompletionScheduler(
                         scanService,
                         finishService,
-                        onlineQueueService,
+                        autoPlaybackControlService,
                         2,
                         gate
                 );
@@ -414,7 +414,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         verifyNoInteractions(
                 scanService,
                 finishService,
-                onlineQueueService
+                autoPlaybackControlService
         );
     }
 }

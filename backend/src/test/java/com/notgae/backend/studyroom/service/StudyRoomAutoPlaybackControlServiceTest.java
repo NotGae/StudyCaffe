@@ -152,4 +152,94 @@ class StudyRoomAutoPlaybackControlServiceTest {
 
         verify(txService).get(ROOM_ID, OWNER_ID);
     }
+
+    @Test
+    void onlineOwner_startsNextQueuedVideo() {
+        stubOwner();
+        registry.connected("owner-tab-1", OWNER_ID);
+
+        var started =
+                new StudyRoomQueuePlaybackService.QueueStartResult(
+                        10L,
+                        "abcdefghijk",
+                        2L
+                );
+
+        when(queuePlaybackService.startNextIfIdle(ROOM_ID, 1L))
+                .thenReturn(Optional.of(started));
+
+        var result = service.startNextIfOwnerOnline(
+                ROOM_ID,
+                1L
+        );
+
+        assertThat(result).contains(started);
+
+        verify(queuePlaybackService)
+                .startNextIfIdle(ROOM_ID, 1L);
+    }
+
+    @Test
+    void offlineOwner_doesNotStartVideo() {
+        stubOwner();
+
+        var result = service.startNextIfOwnerOnline(
+                ROOM_ID,
+                0L
+        );
+
+        assertThat(result).isEmpty();
+
+        verifyNoInteractions(queuePlaybackService);
+    }
+
+    @Test
+    void lastTabDisconnected_preventsNextVideo() {
+        stubOwner();
+
+        registry.connected("owner-tab-1", OWNER_ID);
+        registry.connected("owner-tab-2", OWNER_ID);
+
+        registry.disconnected("owner-tab-1");
+
+        when(queuePlaybackService.startNextIfIdle(ROOM_ID, 0L))
+                .thenReturn(Optional.empty());
+
+        service.startNextIfOwnerOnline(ROOM_ID, 0L);
+
+        verify(queuePlaybackService, times(1))
+                .startNextIfIdle(ROOM_ID, 0L);
+
+        registry.disconnected("owner-tab-2");
+
+        assertThat(
+                service.startNextIfOwnerOnline(ROOM_ID, 0L)
+        ).isEmpty();
+
+        verify(queuePlaybackService, times(1))
+                .startNextIfIdle(ROOM_ID, 0L);
+    }
+
+    @Test
+    void reconnectedOwner_canStartOnlyWhenDomainAllows() {
+        stubOwner();
+
+        registry.connected("tab-1", OWNER_ID);
+        registry.disconnected("tab-1");
+        registry.connected("tab-2", OWNER_ID);
+
+        // 온라인 상태만으로 자동재생을 강제하지 않는다.
+        when(queuePlaybackService.startNextIfIdle(ROOM_ID, 3L))
+                .thenReturn(Optional.empty());
+
+        var result = service.startNextIfOwnerOnline(
+                ROOM_ID,
+                3L
+        );
+
+        assertThat(result).isEmpty();
+
+        verify(queuePlaybackService)
+                .startNextIfIdle(ROOM_ID, 3L);
+    }
 }
