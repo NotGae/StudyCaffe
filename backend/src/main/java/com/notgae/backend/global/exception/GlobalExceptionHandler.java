@@ -14,19 +14,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleBusinessException(
             BusinessException exception
     ) {
-        ErrorCode errorCode = exception.getErrorCode();
-
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                errorCode.getStatus(),
-                errorCode.getMessage()
-        );
-
-        problem.setTitle(errorCode.name());
-
-        return ResponseEntity
-                .status(errorCode.getStatus())
-                .body(problem);
+        return response(exception.getErrorCode());
     }
+
     @ExceptionHandler({
             ObjectOptimisticLockingFailureException.class,
             OptimisticLockException.class
@@ -34,8 +24,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleOptimisticLockException(
             Exception exception
     ) {
-        ErrorCode errorCode = ErrorCode.SESSION_CONCURRENT_MODIFICATION;
+        return response(ErrorCode.SESSION_CONCURRENT_MODIFICATION);
+    }
 
+    private ResponseEntity<ProblemDetail> response(ErrorCode errorCode) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 errorCode.getStatus(),
                 errorCode.getMessage()
