@@ -1,5 +1,5 @@
 import { apiFetch, ApiError } from "./api.ts";
-import { parseChat } from "./studyRoomChat.ts";
+import { validateChatMessage } from "./studyRoomChat.ts";
 import type { ChatMessage } from "./studyRoomChat.ts";
 
 export type StudyRoomChatMessage = ChatMessage;
@@ -17,7 +17,7 @@ export async function getRoomChatHistory(roomId: number, opts: { size?: number; 
   const result = await apiFetch<StudyRoomChatHistoryResponse>(`/study-rooms/${roomId}/chat-messages?${params}`, { signal: opts.signal });
   if (!result || !Array.isArray(result.messages) || typeof result.hasNext !== "boolean" ||
     (result.hasNext ? !Number.isSafeInteger(result.nextCursor) || result.nextCursor! <= 0 : result.nextCursor !== null)) throw new Error("채팅 기록 응답을 확인하지 못했습니다.");
-  const messages = result.messages.map(message => parseChat(JSON.stringify(message), roomId));
+  const messages = result.messages.map(message => validateChatMessage(message, roomId));
   if (messages.some(m => opts.cursor !== undefined && m.id >= opts.cursor) ||
     (result.hasNext && (!messages.length || result.nextCursor !== Math.min(...messages.map(m => m.id)))) ) throw new Error("채팅 기록 커서를 확인하지 못했습니다.");
   return { ...result, messages };
