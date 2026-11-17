@@ -26,14 +26,17 @@ export function chatContent(value: string) {
   if (!content || value.length > 500) throw new Error("채팅은 공백만 제외하고 1~500자로 입력해 주세요.");
   return content;
 }
-export function parseChat(body: string, roomId: number): ChatMessage {
-  const m = JSON.parse(body);
+export function validateChatMessage(m: ChatMessage, roomId: number): ChatMessage {
   if (!m || !Number.isSafeInteger(m.id) || m.id <= 0 || m.roomId !== roomId ||
     typeof m.senderId !== "string" || typeof m.senderName !== "string" ||
     typeof m.content !== "string" || typeof m.createdAt !== "string" || !Number.isFinite(Date.parse(m.createdAt))) {
     throw new Error("채팅 응답을 확인하지 못했습니다.");
   }
   return m;
+}
+
+export function parseChat(body: string, roomId: number): ChatMessage {
+  return validateChatMessage(JSON.parse(body), roomId);
 }
 export function appendChat(messages: ChatMessage[], message: ChatMessage) {
   return messages.some(m => m.id === message.id) ? messages : [...messages, message].sort((a, b) => a.id - b.id);
