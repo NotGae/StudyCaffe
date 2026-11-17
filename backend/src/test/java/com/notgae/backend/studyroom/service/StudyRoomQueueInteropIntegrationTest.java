@@ -197,7 +197,7 @@ class StudyRoomQueueInteropIntegrationTest {
     StudyRoomOwnerConnectionRegistry ownerConnectionRegistry;
 
     @Autowired
-    StudyRoomOnlineQueuePlaybackService onlineQueueService;
+    StudyRoomAutoPlaybackControlService autoPlaybackControlService;
 
     @MockitoBean
     RoomJoinAttemptLimiter joinAttemptLimiter;
@@ -841,7 +841,7 @@ class StudyRoomQueueInteropIntegrationTest {
         long startedRevision;
 
         try {
-            var started = onlineQueueService
+            var started = autoPlaybackControlService
                     .startNextIfOwnerOnline(roomId, 0L)
                     .orElseThrow();
 
@@ -879,7 +879,7 @@ class StudyRoomQueueInteropIntegrationTest {
                 );
 
         // 그러나 방장이 없으므로 B는 시작할 수 없음
-        var next = onlineQueueService.startNextIfOwnerOnline(
+        var next = autoPlaybackControlService.startNextIfOwnerOnline(
                 roomId,
                 completed.revision()
         );
@@ -912,7 +912,7 @@ class StudyRoomQueueInteropIntegrationTest {
 
         try {
             // A 시작
-            var first = onlineQueueService
+            var first = autoPlaybackControlService
                     .startNextIfOwnerOnline(roomId, 0L)
                     .orElseThrow();
 
@@ -944,7 +944,7 @@ class StudyRoomQueueInteropIntegrationTest {
                     );
 
             // B 자동 시작
-            var second = onlineQueueService
+            var second = autoPlaybackControlService
                     .startNextIfOwnerOnline(
                             roomId,
                             completed.revision()
@@ -972,7 +972,7 @@ class StudyRoomQueueInteropIntegrationTest {
 
             // 동일 revision으로 다시 시작하면 중복 실행되지 않음
             assertThat(
-                    onlineQueueService.startNextIfOwnerOnline(
+                    autoPlaybackControlService.startNextIfOwnerOnline(
                             roomId,
                             completed.revision()
                     )

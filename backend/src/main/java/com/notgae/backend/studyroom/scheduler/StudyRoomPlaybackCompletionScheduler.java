@@ -20,7 +20,7 @@ public class StudyRoomPlaybackCompletionScheduler {
 
     private final StudyRoomPlaybackScanService scanService;
     private final StudyRoomPlaylistFinishService finishService;
-    private final StudyRoomOnlineQueuePlaybackService onlineQueueService;
+    private final StudyRoomAutoPlaybackControlService autoPlaybackControlService;
     private final StudyRoomRecoveryGate recoveryGate;
 
     private final int batchSize;
@@ -31,7 +31,7 @@ public class StudyRoomPlaybackCompletionScheduler {
     public StudyRoomPlaybackCompletionScheduler(
             StudyRoomPlaybackScanService scanService,
             StudyRoomPlaylistFinishService finishService,
-            StudyRoomOnlineQueuePlaybackService onlineQueueService,
+            StudyRoomAutoPlaybackControlService autoPlaybackControlService,
 
             @Value("${notgae.playlist.completion.batch-size:100}")
             int batchSize,
@@ -46,7 +46,7 @@ public class StudyRoomPlaybackCompletionScheduler {
 
         this.scanService = scanService;
         this.finishService = finishService;
-        this.onlineQueueService = onlineQueueService;
+        this.autoPlaybackControlService = autoPlaybackControlService;
         this.batchSize = batchSize;
         this.recoveryGate = recoveryGate;
     }
@@ -165,11 +165,10 @@ public class StudyRoomPlaybackCompletionScheduler {
 
             try {
 
-                var result =
-                        onlineQueueService.startNextIfOwnerOnline(
-                                candidate.roomId(),
-                                candidate.expectedRevision()
-                        );
+                var result = autoPlaybackControlService.startNextIfOwnerOnline(
+                        candidate.roomId(),
+                        candidate.expectedRevision()
+                );
 
                 if (result.isPresent()) {
 
