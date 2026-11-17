@@ -1,10 +1,13 @@
+
 package com.notgae.backend.studyroom.scheduler;
 
 import com.notgae.backend.studyroom.domain.StudyRoomQueueFinalStatus;
-
 import com.notgae.backend.studyroom.service.*;
-import com.notgae.backend.studyroom.service.StudyRoomPlaybackCompletionScanService.DuePlayback;
-import com.notgae.backend.studyroom.service.StudyRoomPlaybackCompletionScanService.ScanBatch;
+
+import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.DuePlayback;
+import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.ScanBatch;
+import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.IdleCandidate;
+import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.IdleScanBatch;
 import com.notgae.backend.studyroom.service.StudyRoomPlaylistFinishService.FinishResult;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -24,13 +27,10 @@ import static org.mockito.Mockito.*;
 class StudyRoomPlaybackCompletionSchedulerTest {
 
     @Mock
-    StudyRoomPlaybackCompletionScanService scanService;
+    StudyRoomPlaybackScanService scanService;
 
     @Mock
     StudyRoomPlaylistFinishService finishService;
-
-    @Mock
-    StudyRoomIdleAutoPlaybackScanService idleScanService;
 
     @Mock
     StudyRoomOnlineQueuePlaybackService onlineQueueService;
@@ -43,22 +43,20 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         scheduler = new StudyRoomPlaybackCompletionScheduler(
                 scanService,
                 finishService,
-                idleScanService,
                 onlineQueueService,
                 2,
                 new StudyRoomRecoveryGate(false)
         );
 
-        // 기존 완료 스케줄러 테스트들은
-        // 유휴 방이 없는 상황을 기본값으로 사용
-        lenient().when(idleScanService.scanAfter(
+        // 기본적으로 자동 시작 가능한 유휴 방이 없다고 가정
+        lenient().when(scanService.scanIdleAfter(
                 anyLong(),
                 eq(2)
         )).thenAnswer(invocation -> {
 
             long afterId = invocation.getArgument(0);
 
-            return new StudyRoomIdleAutoPlaybackScanService.ScanBatch(
+            return new IdleScanBatch(
                     0,
                     afterId,
                     List.of()
@@ -189,7 +187,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         // 1차: ID 20까지 확인
         scheduler.runOnce();
 
-        // 2차: ID 20 이후 확인, 마지막 페이지
+        // 2차: ID 20 이후 확인
         scheduler.runOnce();
 
         // 3차: 처음부터 다시 확인
@@ -258,15 +256,14 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                         )
                 );
 
-        // A 종료 후 유휴 상태의 방이 검색됨
-        when(idleScanService.scanAfter(0L, 2))
+        // A 영상 완료 후 유휴 방으로 조회
+        when(scanService.scanIdleAfter(0L, 2))
                 .thenReturn(
-                        new StudyRoomIdleAutoPlaybackScanService.ScanBatch(
+                        new IdleScanBatch(
                                 1,
                                 3L,
                                 List.of(
-                                        new StudyRoomIdleAutoPlaybackScanService
-                                                .IdleCandidate(3L, 2L)
+                                        new IdleCandidate(3L, 2L)
                                 )
                         )
                 );
@@ -325,19 +322,18 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                         )
                 );
 
-        when(idleScanService.scanAfter(0L, 2))
+        when(scanService.scanIdleAfter(0L, 2))
                 .thenReturn(
-                        new StudyRoomIdleAutoPlaybackScanService.ScanBatch(
+                        new IdleScanBatch(
                                 1,
                                 3L,
                                 List.of(
-                                        new StudyRoomIdleAutoPlaybackScanService
-                                                .IdleCandidate(3L, 2L)
+                                        new IdleCandidate(3L, 2L)
                                 )
                         )
                 );
 
-        // 온라인 가드에서 거부한 결과를 가정
+        // 방장 온라인 확인 단계에서 시작 거부
         when(onlineQueueService.startNextIfOwnerOnline(3L, 2L))
                 .thenReturn(Optional.empty());
 
@@ -356,17 +352,15 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                         new ScanBatch(0, 0L, List.of())
                 );
 
-        var idleBatch =
-                new StudyRoomIdleAutoPlaybackScanService.ScanBatch(
-                        1,
-                        3L,
-                        List.of(
-                                new StudyRoomIdleAutoPlaybackScanService
-                                        .IdleCandidate(3L, 2L)
-                        )
-                );
+        var idleBatch = new IdleScanBatch(
+                1,
+                3L,
+                List.of(
+                        new IdleCandidate(3L, 2L)
+                )
+        );
 
-        when(idleScanService.scanAfter(0L, 2))
+        when(scanService.scanIdleAfter(0L, 2))
                 .thenReturn(idleBatch);
 
         when(onlineQueueService.startNextIfOwnerOnline(3L, 2L))
@@ -388,7 +382,7 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         assertThat(first.startedCount()).isZero();
         assertThat(first.failedCount()).isEqualTo(1);
 
-        // 다음 tick: 유휴 방으로 다시 발견됨
+        // 다음 tick에서 유휴 방 재발견
         var second = scheduler.runOnce();
 
         assertThat(second.startedCount()).isEqualTo(1);
@@ -407,7 +401,6 @@ class StudyRoomPlaybackCompletionSchedulerTest {
                 new StudyRoomPlaybackCompletionScheduler(
                         scanService,
                         finishService,
-                        idleScanService,
                         onlineQueueService,
                         2,
                         gate
@@ -421,7 +414,6 @@ class StudyRoomPlaybackCompletionSchedulerTest {
         verifyNoInteractions(
                 scanService,
                 finishService,
-                idleScanService,
                 onlineQueueService
         );
     }
