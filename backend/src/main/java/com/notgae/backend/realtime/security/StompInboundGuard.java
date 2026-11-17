@@ -23,41 +23,14 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class StompInboundGuard implements ExecutorChannelInterceptor {
 
-    private static final Pattern ROOM_CHAT_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/chat$"
-            );
     private static final Pattern ROOM_CHAT_SEND =
             Pattern.compile(
                     "^/app/rooms/([1-9][0-9]*)/chat\\.send$"
             );
-    private static final Pattern ROOM_PRESENCE_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/presence$"
-            );
-    private static final Pattern ROOM_STUDY_STATUS_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/study-status$"
-            );
-    private static final Pattern ROOM_MEMBERS_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/members$"
-            );
-    private static final Pattern ROOM_PLAYLIST_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/playlist$"
-            );
-    private static final Pattern ROOM_WATCH_SETTINGS_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/watch-settings$"
-            );
-    private static final Pattern ROOM_PLAYBACK_TOPIC =
-            Pattern.compile(
-                    "^/topic/rooms/([1-9][0-9]*)/playback$"
-            );
 
-    private static final Pattern ROOM_AUTO_PLAYBACK_TOPIC =
-            Pattern.compile("^/topic/rooms/([1-9][0-9]*)/auto-playback$");
+    private static final Pattern ROOM_TOPIC = Pattern.compile(
+            "^/topic/rooms/([1-9][0-9]*)/(?:chat|presence|study-status|members|playlist|watch-settings|playback|auto-playback)$"
+    );
 
     private final StudyRoomAuthorizationService authorizationService;
 
@@ -87,83 +60,26 @@ public class StompInboundGuard implements ExecutorChannelInterceptor {
             }
 
             case SUBSCRIBE -> {
-
-                UUID memberId =
-                        getAuthenticatedMemberId(accessor);
-
+                UUID memberId = getAuthenticatedMemberId(accessor);
                 String destination = accessor.getDestination();
 
                 if (destination == null) {
                     throw denied();
                 }
 
-                Matcher chatMatcher =
-                        ROOM_CHAT_TOPIC.matcher(destination);
-
-                Matcher presenceMatcher =
-                        ROOM_PRESENCE_TOPIC.matcher(destination);
-
-                Matcher studyStatusMatcher =
-                        ROOM_STUDY_STATUS_TOPIC.matcher(destination);
-
-                Matcher membersMatcher =
-                        ROOM_MEMBERS_TOPIC.matcher(destination);
-
-                Matcher playlistMatcher =
-                        ROOM_PLAYLIST_TOPIC.matcher(destination);
-
-                Matcher watchSettingsMatcher =
-                        ROOM_WATCH_SETTINGS_TOPIC.matcher(destination);
-
-                Matcher playbackMatcher =
-                        ROOM_PLAYBACK_TOPIC.matcher(destination);
-
-                Matcher autoPlaybackMatcher =
-                        ROOM_AUTO_PLAYBACK_TOPIC.matcher(destination);
-
-                String roomIdValue;
-
-                if (chatMatcher.matches()) {
-                    roomIdValue = chatMatcher.group(1);
-
-                } else if (presenceMatcher.matches()) {
-                    roomIdValue = presenceMatcher.group(1);
-
-                } else if (studyStatusMatcher.matches()) {
-                    roomIdValue = studyStatusMatcher.group(1);
-
-                } else if (membersMatcher.matches()) {
-                    roomIdValue = membersMatcher.group(1);
-
-                } else if (playlistMatcher.matches()) {
-                    roomIdValue = playlistMatcher.group(1);
-
-                } else if (watchSettingsMatcher.matches()) {
-                    roomIdValue = watchSettingsMatcher.group(1);
-
-                } else if (playbackMatcher.matches()) {
-                    roomIdValue = playbackMatcher.group(1);
-
-                } else if (autoPlaybackMatcher.matches()) {
-                    roomIdValue = autoPlaybackMatcher.group(1);
-
-                } else {
+                Matcher matcher = ROOM_TOPIC.matcher(destination);
+                if (!matcher.matches()) {
                     throw denied();
                 }
 
                 Long roomId;
-
                 try {
-                    roomId = Long.valueOf(roomIdValue);
+                    roomId = Long.valueOf(matcher.group(1));
                 } catch (NumberFormatException ex) {
                     throw denied();
                 }
 
-                authorizationService.verifyMembership(
-                        memberId,
-                        roomId
-                );
-
+                authorizationService.verifyMembership(memberId, roomId);
                 return message;
             }
 

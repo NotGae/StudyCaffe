@@ -314,4 +314,24 @@ class StompInboundGuardTest {
 
         verifyNoInteractions(authorizationService);
     }
+
+    @Test
+    void subscribeAllowsAllSupportedRoomTopics() {
+        for (String topic : List.of(
+                "chat", "presence", "study-status", "members",
+                "playlist", "watch-settings", "playback", "auto-playback"
+        )) {
+            var frame = message(
+                    StompCommand.SUBSCRIBE,
+                    "/topic/rooms/3/" + topic
+            );
+
+            assertThatCode(() -> guard.preSend(frame, null))
+                    .doesNotThrowAnyException();
+        }
+
+        org.mockito.Mockito.verify(authorizationService,
+                        org.mockito.Mockito.times(8))
+                .verifyMembership(memberId, 3L);
+    }
 }
