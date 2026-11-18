@@ -255,12 +255,9 @@ public class StudyRoomPlaylistFinishService {
 
         historyRepository.saveAndFlush(history);
 
-        playlistRepository.delete(item);
-        playlistRepository.flush();
-
         // 현재 재생 상태는 변경되지 않으므로
         // PLAYBACK_CHANGED는 발행하지 않는다.
-        publishPlaylistChanged(roomId);
+        deleteArchivedItemAndNotify(roomId, item);
 
         return new FinishResult(
                 itemId,
@@ -328,10 +325,7 @@ public class StudyRoomPlaylistFinishService {
         // 실제 SQL을 먼저 실행하여 FK 위반 방지
         roomRepository.flush();
 
-        playlistRepository.delete(item);
-        playlistRepository.flush();
-
-        publishPlaylistChanged(roomId);
+        deleteArchivedItemAndNotify(roomId, item);
 
         eventPublisher.publishEvent(
                 new StudyRoomPlaybackChangedEvent(
@@ -440,6 +434,26 @@ public class StudyRoomPlaylistFinishService {
                     "실패 사유는 1~500자여야 합니다."
             );
         }
+    }
+
+    /**
+     * 이력 저장이 완료된 영상을 활성 대기열에서 제거한다.
+     *
+     * 호출 전:
+     * - 이력은 saveAndFlush 되어 있어야 한다.
+     * - 현재 재생 영상이라면 playback_item_id FK 참조가
+     *   해제되고 roomRepository.flush()가 완료되어야 한다.
+     *
+     * 호출 순서: 삭제 -> Flush -> 재생목록 변경 이벤트
+     */
+    private void deleteArchivedItemAndNotify(
+            Long roomId,
+            StudyRoomPlaylistItem item
+    ) {
+        playlistRepository.delete(item);
+        playlistRepository.flush();
+
+        publishPlaylistChanged(roomId);
     }
 
     private void publishPlaylistChanged(Long roomId) {

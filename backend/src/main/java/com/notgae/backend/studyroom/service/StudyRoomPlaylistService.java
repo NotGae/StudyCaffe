@@ -129,10 +129,10 @@ public class StudyRoomPlaylistService {
             UUID memberId
     ) {
         // 모든 대기열 변경과 동일한 방 단위 DB Lock
-        StudyRoom room = getRoomForUpdate(roomId);
-
-        validateActive(room);
-        validateMember(roomId, memberId);
+        StudyRoom room = getMemberRoomForUpdate(
+                roomId,
+                memberId
+        );
 
         StudyRoomPlaylistItem item = playlistRepository
                 .findByIdAndRoom_Id(itemId, roomId)
@@ -194,11 +194,10 @@ public class StudyRoomPlaylistService {
             UUID memberId,
             ReorderRequest request
     ) {
-        StudyRoom room = getRoomForUpdate(roomId);
-
-        validateActive(room);
-        validateMember(roomId, memberId);
-        validateOwner(room, memberId);
+        StudyRoom room = getOwnerRoomForUpdate(
+                roomId,
+                memberId
+        );
 
         List<StudyRoomPlaylistItem> current =
                 playlistRepository
@@ -298,11 +297,10 @@ public class StudyRoomPlaylistService {
             UUID memberId,
             WatchSettingsRequest request
     ) {
-        StudyRoom room = getRoomForUpdate(roomId);
-
-        validateActive(room);
-        validateMember(roomId, memberId);
-        validateOwner(room, memberId);
+        StudyRoom room = getOwnerRoomForUpdate(
+                roomId,
+                memberId
+        );
 
         if (request == null || request.enabled() == null) {
             throw new ResponseStatusException(
@@ -356,6 +354,41 @@ public class StudyRoomPlaylistService {
                 roomId,
                 room.isWatchEnabled()
         );
+    }
+
+
+    /**
+     * 방 단위 비관적 락을 획득한 후
+     * 활성 상태와 회원 자격을 확인한다.
+     */
+    private StudyRoom getMemberRoomForUpdate(
+            Long roomId,
+            UUID memberId
+    ) {
+        StudyRoom room = getRoomForUpdate(roomId);
+
+        validateActive(room);
+        validateMember(roomId, memberId);
+
+        return room;
+    }
+
+    /**
+     * 회원 자격까지 확인한 후 방장 권한을 검사한다.
+     * 기존 검증 순서를 변경하지 않는다.
+     */
+    private StudyRoom getOwnerRoomForUpdate(
+            Long roomId,
+            UUID memberId
+    ) {
+        StudyRoom room = getMemberRoomForUpdate(
+                roomId,
+                memberId
+        );
+
+        validateOwner(room, memberId);
+
+        return room;
     }
 
     // =========================================

@@ -216,6 +216,33 @@ class StudyRoomPlaylistFinishServiceTest {
         );
 
         verifyNoMoreInteractions(eventPublisher);
+
+        // 이력 저장 -> FK 해제 Flush -> 삭제 -> Flush -> 이벤트 순서
+        var ordered = inOrder(
+                historyRepository,
+                roomRepository,
+                playlistRepository,
+                eventPublisher
+        );
+
+        ordered.verify(historyRepository)
+                .saveAndFlush(any(StudyRoomPlaylistHistory.class));
+
+        ordered.verify(roomRepository).flush();
+
+        ordered.verify(playlistRepository).delete(item);
+        ordered.verify(playlistRepository).flush();
+
+        ordered.verify(eventPublisher).publishEvent(
+                new StudyRoomPlaylistChangedEvent(ROOM_ID)
+        );
+
+        ordered.verify(eventPublisher).publishEvent(
+                new StudyRoomPlaybackChangedEvent(
+                        ROOM_ID,
+                        expectedRevision + 1
+                )
+        );
     }
 
     // =========================================
@@ -433,6 +460,26 @@ class StudyRoomPlaylistFinishServiceTest {
         );
 
         verifyNoMoreInteractions(eventPublisher);
+
+        // 대기 영상은 방의 재생 FK를 변경하지 않는다.
+        verify(roomRepository, never()).flush();
+
+        // 이력 저장 -> 활성 대기열 삭제 -> Flush -> 이벤트
+        var ordered = inOrder(
+                historyRepository,
+                playlistRepository,
+                eventPublisher
+        );
+
+        ordered.verify(historyRepository)
+                .saveAndFlush(any(StudyRoomPlaylistHistory.class));
+
+        ordered.verify(playlistRepository).delete(item);
+        ordered.verify(playlistRepository).flush();
+
+        ordered.verify(eventPublisher).publishEvent(
+                new StudyRoomPlaylistChangedEvent(ROOM_ID)
+        );
     }
 
     // =========================================
