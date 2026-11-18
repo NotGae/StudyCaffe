@@ -309,4 +309,61 @@ class StudyRoomOwnerOfflineGraceCoordinatorTest {
         verify(txService, times(1))
                 .pauseForOwnerOffline(ROOM_ID, OWNER_ID);
     }
+
+    @Test
+    void dbFailure_thenOwnerReconnects_cancelsRetry() {
+
+        stubScheduler();
+
+        when(txService.pauseForOwnerOffline(
+                ROOM_ID,
+                OWNER_ID
+        )).thenThrow(
+                new IllegalStateException("일시적인 DB 장애")
+        );
+
+        // 방장 마지막 연결 종료
+        coordinator.onOwnerConnectionChanged(
+                disconnect()
+        );
+
+        // 첫 번째 유예 작업 실행 -> DB 실패
+        tasks.getFirst().run();
+
+        // 2초 후 재시도 예약 확인
+        assertThat(tasks).hasSize(2);
+        assertThat(coordinator.hasPending(ROOM_ID))
+                .isTrue();
+
+        // 재시도 전 방장 재접속
+        var online = registry.connected(
+                "tab-2",
+                OWNER_ID
+        ).orElseThrow();
+
+        coordinator.onOwnerConnectionChanged(
+                new StudyRoomOwnerConnectionChangedEvent(
+                        ROOM_ID,
+                        OWNER_ID,
+                        true,
+                        online.generation()
+                )
+        );
+
+        // 기존 재시도 예약 취소
+        assertThat(coordinator.hasPending(ROOM_ID))
+                .isFalse();
+
+        verify(futures.get(1)).cancel(false);
+
+        // 취소된 Runnable이 뒤늦게 실행되는 경우까지 검증
+        tasks.get(1).run();
+
+        // 오프라인 DB 처리는 첫 실패 이후 다시 호출되지 않아야 함
+        verify(txService, times(1))
+                .pauseForOwnerOffline(
+                        ROOM_ID,
+                        OWNER_ID
+                );
+    }
 }
