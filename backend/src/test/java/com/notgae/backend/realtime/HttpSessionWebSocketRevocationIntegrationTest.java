@@ -188,6 +188,22 @@ class HttpSessionWebSocketRevocationIntegrationTest {
         return http.send(request.build(), HttpResponse.BodyHandlers.discarding());
     }
 
+    private int meStatus(String cookie) throws Exception {
+
+        var request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/me")
+                )
+                .timeout(Duration.ofSeconds(15))
+                .header(HttpHeaders.COOKIE, cookie)
+                .GET()
+                .build();
+
+        return http.send(
+                request,
+                HttpResponse.BodyHandlers.discarding()
+        ).statusCode();
+    }
+
     record CsrfCookies(String cookies, String token) {}
 
     CsrfCookies bootstrap(String sessionCookie) throws Exception {
@@ -308,8 +324,14 @@ class HttpSessionWebSocketRevocationIntegrationTest {
         String cookie = login();
         var socket = connect(cookie);
         var inbox = subscribe(socket);
+
+        assertThat(meStatus(cookie)).isEqualTo(200);
+
         assertThat(post("/api/logout", cookie).statusCode()).isEqualTo(204);
         assertClosed(socket);
+
+        assertThat(meStatus(cookie)).isEqualTo(401);
+
         String marker = "after-logout-" + UUID.randomUUID();
         broker.convertAndSend("/topic/rooms/" + roomId + "/chat", marker);
         assertThat(inbox.poll(400, TimeUnit.MILLISECONDS)).isNull();
@@ -327,6 +349,8 @@ class HttpSessionWebSocketRevocationIntegrationTest {
         var otherDevice = connect(otherCookie);
         var otherInbox = subscribe(otherDevice);
         assertThat(post("/api/logout", firstCookie).statusCode()).isEqualTo(204);
+        assertThat(meStatus(firstCookie)).isEqualTo(401);
+        assertThat(meStatus(otherCookie)).isEqualTo(200);
         assertClosed(tab1);
         assertClosed(tab2);
         assertThat(post("/api/logout", firstCookie).statusCode()).isEqualTo(204);
@@ -349,6 +373,7 @@ class HttpSessionWebSocketRevocationIntegrationTest {
                     .isInstanceOf(IllegalStateException.class);
             assertThat(socket.isConnected()).isFalse();
         });
+        assertThat(meStatus(cookie)).isEqualTo(401);
         assertThatThrownBy(() -> connect(cookie)).isInstanceOf(Exception.class);
     }
 

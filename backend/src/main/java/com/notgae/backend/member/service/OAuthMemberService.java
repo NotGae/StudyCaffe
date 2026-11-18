@@ -5,7 +5,11 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.MemberRole;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
+
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,11 +24,20 @@ public class OAuthMemberService {
             OAuthProvider provider,
             OAuth2UserInfo userInfo
     ) {
+        String providerId = userInfo.getProviderId();
+
+        // 사용자 식별자가 없는 OAuth2 응답은 회원과 연결하지 않는다.
+        if (providerId == null || providerId.isBlank()) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error("invalid_user_info"),
+                    "OAuth2 사용자 식별자가 유효하지 않습니다."
+            );
+        }
 
         return memberRepository
                 .findByProviderAndProviderId(
                         provider,
-                        userInfo.getProviderId()
+                        providerId
                 )
                 .map(member -> {
                     member.updateOAuthProfile(
@@ -43,7 +56,7 @@ public class OAuthMemberService {
                                         userInfo.getProfileImage(),
                                         MemberRole.ROLE_USER,
                                         provider,
-                                        userInfo.getProviderId()
+                                        providerId
                                 )
                         )
                 );

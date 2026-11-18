@@ -157,4 +157,75 @@ class CsrfIntegrationTest {
                 .andExpect(status().isForbidden());
         assertThat(effects).hasValue(0);
     }
+
+    @Test
+    void configuredOAuthLoginStrategy_changesSessionIdAndPreservesAttributes()
+            throws Exception {
+
+        // 1. 로그인 이전의 HTTP 세션
+        MockHttpSession session = new MockHttpSession();
+
+        String oldSessionId = session.getId();
+
+        // 기존 세션에 저장된 값
+        session.setAttribute(
+                "qa2.session.marker",
+                "preserved"
+        );
+
+        MockHttpServletRequest request =
+                new MockHttpServletRequest();
+
+        request.setSession(session);
+
+        MockHttpServletResponse response =
+                new MockHttpServletResponse();
+
+        // 2. 실제 SecurityConfig에 등록된
+        // OAuth2 로그인 필터 확인
+        var filter = chain.getFilterChains()
+                .stream()
+                .flatMap(filters ->
+                        filters.getFilters().stream()
+                )
+                .filter(
+                        OAuth2LoginAuthenticationFilter.class::isInstance
+                )
+                .findFirst()
+                .orElseThrow();
+
+        var strategy = (SessionAuthenticationStrategy)
+                ReflectionTestUtils.getField(
+                        filter,
+                        "sessionStrategy"
+                );
+
+        assertThat(strategy).isNotNull();
+
+        // 3. 로그인 성공 시 실행되는 전략 호출
+        strategy.onAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "fixture-user",
+                        null,
+                        java.util.List.of()
+                ),
+                request,
+                response
+        );
+
+        // 4. 세션 ID가 변경되어야 한다.
+        assertThat(session.getId())
+                .isNotEqualTo(oldSessionId);
+
+        // 5. 기존 세션 속성은 유지되어야 한다.
+        assertThat(session.getAttribute(
+                "qa2.session.marker"
+        )).isEqualTo("preserved");
+
+        // 6. 세션 자체가 폐기되는 것은 아니다.
+        assertThat(session.isInvalid()).isFalse();
+
+        assertThat(request.getSession(false))
+                .isSameAs(session);
+    }
 }
