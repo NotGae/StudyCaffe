@@ -683,6 +683,29 @@ class StudyRoomPlaylistServiceTest {
         verifyNoInteractions(eventPublisher);
     }
 
+    @Test
+    void reorder_nonOwner_isRejectedBeforePlaylistQuery() {
+        stubLockedRoom(MEMBER_ID);
+
+        assertThatThrownBy(() ->
+                service.reorder(
+                        ROOM_ID,
+                        MEMBER_ID,
+                        new ReorderRequest(List.of())
+                )
+        ).isInstanceOfSatisfying(
+                BusinessException.class,
+                ex -> assertThat(ex.getErrorCode())
+                        .isEqualTo(ErrorCode.ROOM_OWNER_ONLY)
+        );
+
+        // 방장 권한이 없으면 대기열 조회 및 순서 변경 금지
+        verifyNoInteractions(
+                playlistRepository,
+                jdbcTemplate,
+                eventPublisher
+        );
+    }
 
     private StudyRoomPlaylistItem queuedItem(Member requester) {
 
