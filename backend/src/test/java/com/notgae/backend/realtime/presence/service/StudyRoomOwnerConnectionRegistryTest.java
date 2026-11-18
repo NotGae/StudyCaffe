@@ -4,6 +4,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.*;
@@ -194,5 +198,98 @@ class StudyRoomOwnerConnectionRegistryTest {
 
         assertThat(second).isFalse();
         assertThat(executions.get()).isEqualTo(1);
+    }
+
+    @Test
+    void reconnect_waitsUntilOfflineActionCompletes() throws Exception {
+
+        registry.connected("tab-1", OWNER_ID);
+
+        var offline = registry.disconnected("tab-1")
+                .orElseThrow();
+
+        CountDownLatch actionEntered = new CountDownLatch(1);
+        CountDownLatch releaseAction = new CountDownLatch(1);
+        CountDownLatch reconnectStarted = new CountDownLatch(1);
+
+        var executor = Executors.newFixedThreadPool(2);
+
+        try {
+            // 스레드 1: 방장 오프라인 처리
+            var offlineFuture = executor.submit(() ->
+                    registry.runIfStillOffline(
+                            OWNER_ID,
+                            offline.generation(),
+                            () -> {
+                                actionEntered.countDown();
+
+                                try {
+                                    if (!releaseAction.await(
+                                            10, TimeUnit.SECONDS
+                                    )) {
+                                        throw new IllegalStateException(
+                                                "오프라인 처리 대기 시간 초과"
+                                        );
+                                    }
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException(ex);
+                                }
+                            }
+                    )
+            );
+
+            assertThat(actionEntered.await(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            // 스레드 2: 오프라인 처리 중 방장 재접속
+            var reconnectFuture = executor.submit(() -> {
+                reconnectStarted.countDown();
+
+                return registry.connected(
+                        "tab-2",
+                        OWNER_ID
+                );
+            });
+
+            assertThat(reconnectStarted.await(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            // 오프라인 작업이 락을 보유 중이므로
+            // 재접속 처리가 아직 완료되면 안 된다.
+            assertThatThrownBy(() ->
+                    reconnectFuture.get(
+                            250, TimeUnit.MILLISECONDS
+                    )
+            ).isInstanceOf(TimeoutException.class);
+
+            // 오프라인 작업 종료
+            releaseAction.countDown();
+
+            assertThat(offlineFuture.get(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            // 이후 재접속 정상 완료
+            var online = reconnectFuture.get(
+                    5, TimeUnit.SECONDS
+            ).orElseThrow();
+
+            assertThat(online.online()).isTrue();
+            assertThat(online.generation()).isEqualTo(3L);
+
+            assertThat(registry.isOnline(OWNER_ID)).isTrue();
+            assertThat(registry.connectionCount(OWNER_ID))
+                    .isEqualTo(1);
+
+        } finally {
+            releaseAction.countDown();
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+        }
     }
 }

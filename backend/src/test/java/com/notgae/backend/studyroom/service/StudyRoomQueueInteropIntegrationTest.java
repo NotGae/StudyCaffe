@@ -4,8 +4,11 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 
+import com.notgae.backend.realtime.listener.StudyRoomPlaybackChangedEventListener;
+import com.notgae.backend.realtime.listener.StudyRoomPlaylistEventListener;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.studyroom.domain.*;
+import com.notgae.backend.studyroom.dto.StudyRoomAutoPlaybackResponse;
 import com.notgae.backend.studyroom.dto.StudyRoomPlaybackRequests.PlayRequest;
 import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos.ReorderRequest;
 import com.notgae.backend.studyroom.repository.*;
@@ -41,10 +44,13 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 @Testcontainers
 @SpringBootTest(
@@ -307,6 +313,73 @@ class StudyRoomQueueInteropIntegrationTest {
                     .saveAndFlush(item)
                     .getId();
         });
+    }
+
+    /**
+     * 서로 다른 스레드에서 두 작업을 동시에 시작한다.
+     * Service 호출은 Spring Proxy를 거쳐 독립된
+     * 트랜잭션으로 실행된다.
+     */
+    private List<Object> race(
+            Callable<?> first,
+            Callable<?> second
+    ) throws Exception {
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try {
+            Future<Object> a = executor.submit(
+                    () -> racingCall(ready, start, first)
+            );
+
+            Future<Object> b = executor.submit(
+                    () -> racingCall(ready, start, second)
+            );
+
+            assertThat(ready.await(
+                    10, TimeUnit.SECONDS
+            )).isTrue();
+
+            start.countDown();
+
+            return List.of(
+                    a.get(30, TimeUnit.SECONDS),
+                    b.get(30, TimeUnit.SECONDS)
+            );
+
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+
+            assertThat(executor.awaitTermination(
+                    10, TimeUnit.SECONDS
+            )).isTrue();
+        }
+    }
+
+    private Object racingCall(
+            CountDownLatch ready,
+            CountDownLatch start,
+            Callable<?> operation
+    ) throws Exception {
+
+        ready.countDown();
+
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException(
+                    "동시 실행 시작 대기 시간 초과"
+            );
+        }
+
+        try {
+            return operation.call();
+        } catch (Exception ex) {
+            return ex;
+        }
     }
 
     // =========================================
@@ -977,6 +1050,256 @@ class StudyRoomQueueInteropIntegrationTest {
                             completed.revision()
                     )
             ).isEmpty();
+
+        } finally {
+            ownerConnectionRegistry.disconnected(sessionId);
+        }
+    }
+
+    @Test
+    void concurrentSchedulerAndOwnerStart_startsVideoOnce()
+            throws Exception {
+
+        Long itemId = addItem(
+                "kkkkkkkkkkk",
+                0L,
+                ownerId
+        );
+
+        // 실제 스케줄러의 유휴방 후보 조회
+        var idle = scanService.scanIdleAfter(
+                roomId - 1L,
+                100
+        );
+
+        var candidate = idle.candidates()
+                .stream()
+                .filter(c -> c.roomId().equals(roomId))
+                .findFirst()
+                .orElseThrow();
+
+        var before = autoPlaybackControlService.get(
+                roomId,
+                ownerId
+        );
+
+        String sessionId = "qa1-start-" + UUID.randomUUID();
+        ownerConnectionRegistry.connected(sessionId, ownerId);
+
+        try {
+            clearInvocations(messagingTemplate);
+
+            // 스케줄러와 방장이 동일한 재생 상태를 보고 시작
+            var results = race(
+                    () -> autoPlaybackControlService
+                            .startNextIfOwnerOnline(
+                                    roomId,
+                                    candidate.expectedRevision()
+                            ),
+                    () -> autoPlaybackControlService.start(
+                            roomId,
+                            ownerId,
+                            before.revision(),
+                            before.autoPlaybackRevision()
+                    )
+            );
+
+            // 허용 가능한 결과:
+            // 성공 응답, Optional(성공/실패), revision 409
+            for (Object result : results) {
+                assertThat(
+                        result instanceof StudyRoomAutoPlaybackResponse
+                                || result instanceof Optional<?>
+                                || result instanceof ResponseStatusException
+                ).isTrue();
+
+                if (result instanceof ResponseStatusException ex) {
+                    assertThat(ex.getStatusCode())
+                            .isEqualTo(HttpStatus.CONFLICT);
+                }
+            }
+
+            long successCount = results.stream()
+                    .filter(result ->
+                            result instanceof StudyRoomAutoPlaybackResponse
+                                    || (result instanceof Optional<?> optional
+                                    && optional.isPresent())
+                    )
+                    .count();
+
+            assertThat(successCount).isEqualTo(1L);
+
+            var current = autoPlaybackControlService.get(
+                    roomId,
+                    ownerId
+            );
+
+            assertThat(current.status())
+                    .isEqualTo(StudyRoomPlaybackStatus.PLAYING);
+
+            assertThat(current.playbackItemId())
+                    .isEqualTo(itemId);
+
+            assertThat(current.revision())
+                    .isEqualTo(before.revision() + 1);
+
+            assertThat(playlistRepository.findById(itemId)
+                    .orElseThrow().getQueueStatus())
+                    .isEqualTo(StudyRoomQueueStatus.PLAYING);
+
+            assertThat(historyRepository
+                    .findByOriginalItemId(itemId))
+                    .isEmpty();
+
+            // COMMIT 이후 재생 이벤트도 정확히 1회
+            verify(messagingTemplate, times(1))
+                    .convertAndSend(
+                            "/topic/rooms/" + roomId + "/playback",
+                            new StudyRoomPlaybackChangedEventListener
+                                    .PlaybackChangedMessage(
+                                    roomId,
+                                    "PLAYBACK_CHANGED",
+                                    current.revision()
+                            )
+                    );
+
+            verify(messagingTemplate, times(1))
+                    .convertAndSend(
+                            "/topic/rooms/" + roomId + "/playlist",
+                            new StudyRoomPlaylistEventListener
+                                    .PlaylistChangedMessage(
+                                    roomId,
+                                    "PLAYLIST_CHANGED"
+                            )
+                    );
+
+        } finally {
+            ownerConnectionRegistry.disconnected(sessionId);
+        }
+    }
+
+    @Test
+    void concurrentCompletionAndOwnerSkip_archivesOnce()
+            throws Exception {
+
+        Long itemId = addItem(
+                "lllllllllll",
+                0L,
+                ownerId
+        );
+
+        String sessionId = "qa1-finish-" + UUID.randomUUID();
+
+        ownerConnectionRegistry.connected(sessionId, ownerId);
+
+        try {
+            // 영상 재생 시작
+            var started = autoPlaybackControlService
+                    .startNextIfOwnerOnline(roomId, 0L)
+                    .orElseThrow();
+
+            assertThat(started.itemId()).isEqualTo(itemId);
+
+            var before = autoPlaybackControlService.get(
+                    roomId,
+                    ownerId
+            );
+
+            // 영상 종료 시점으로 이동
+            clock.advance(Duration.ofSeconds(121));
+
+            clearInvocations(messagingTemplate);
+
+            // 서버 자동 완료와 방장 SKIP 명령 경쟁
+            var results = race(
+                    () -> finishService.completeIfElapsed(
+                            roomId,
+                            started.revision()
+                    ),
+                    () -> autoPlaybackControlService.skip(
+                            roomId,
+                            ownerId,
+                            before.revision(),
+                            before.autoPlaybackRevision()
+                    )
+            );
+
+            for (Object result : results) {
+                assertThat(
+                        result instanceof StudyRoomAutoPlaybackResponse
+                                || result instanceof Optional<?>
+                                || result instanceof ResponseStatusException
+                ).isTrue();
+
+                if (result instanceof ResponseStatusException ex) {
+                    assertThat(ex.getStatusCode())
+                            .isEqualTo(HttpStatus.CONFLICT);
+                }
+            }
+
+            // 완료 또는 건너뛰기 중 하나만 성공
+            long successCount = results.stream()
+                    .filter(result ->
+                            result instanceof StudyRoomAutoPlaybackResponse
+                                    || (result instanceof Optional<?> optional
+                                    && optional.isPresent())
+                    )
+                    .count();
+
+            assertThat(successCount).isEqualTo(1L);
+
+            // 원본 영상은 활성 대기열에서 제거
+            assertThat(playlistRepository.findById(itemId))
+                    .isEmpty();
+
+            // 이력은 하나의 최종 상태로 확정
+            var history = historyRepository
+                    .findByOriginalItemId(itemId)
+                    .orElseThrow();
+
+            assertThat(history.getFinalStatus())
+                    .isIn(
+                            StudyRoomQueueFinalStatus.COMPLETED,
+                            StudyRoomQueueFinalStatus.SKIPPED
+                    );
+
+            var room = roomRepository
+                    .findById(roomId)
+                    .orElseThrow();
+
+            assertThat(room.getPlaybackItem()).isNull();
+
+            assertThat(room.playbackSnapshot(
+                    clock.instant()
+            ).status()).isEqualTo(
+                    StudyRoomPlaybackStatus.STOPPED
+            );
+
+            // 시작 1회 + 종료 1회
+            assertThat(room.playbackRevision())
+                    .isEqualTo(started.revision() + 1);
+
+            // 종료 이벤트는 중복 발행되지 않음
+            verify(messagingTemplate, times(1))
+                    .convertAndSend(
+                            "/topic/rooms/" + roomId + "/playback",
+                            new StudyRoomPlaybackChangedEventListener
+                                    .PlaybackChangedMessage(
+                                    roomId,
+                                    "PLAYBACK_CHANGED",
+                                    started.revision() + 1
+                            )
+                    );
+
+            verify(messagingTemplate, times(1))
+                    .convertAndSend(
+                            "/topic/rooms/" + roomId + "/playlist",
+                            new StudyRoomPlaylistEventListener
+                                    .PlaylistChangedMessage(
+                                    roomId,
+                                    "PLAYLIST_CHANGED"
+                            )
+                    );
 
         } finally {
             ownerConnectionRegistry.disconnected(sessionId);
