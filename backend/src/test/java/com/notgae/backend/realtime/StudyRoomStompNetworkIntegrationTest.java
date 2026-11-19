@@ -2115,6 +2115,105 @@ class StudyRoomStompNetworkIntegrationTest {
         }
     }
 
+    @Test
+    void memberOfOneRoom_cannotSendChatToAnotherRoom()
+            throws Exception {
+
+        // 1. 다른 회원이 소유한 별도의 활성 방 생성
+        String suffix = UUID.randomUUID().toString();
+
+        Member otherOwner = memberRepository.saveAndFlush(
+                Member.createOAuthMember(
+                        "cross-room-" + suffix + "@test.local",
+                        "다른 방장",
+                        null,
+                        OAuthProvider.GOOGLE,
+                        "cross-room-" + suffix
+                )
+        );
+
+        Long otherRoomId = roomService.create(
+                otherOwner.getId(),
+                new StudyRoomCreateRequest(
+                        "다른 스터디룸",
+                        "방 간 전송 권한 테스트",
+                        3
+                )
+        ).id();
+
+        // guestId는 기존 roomId에 가입된 회원이다.
+        // otherRoomId에는 가입하지 않았다.
+        assertThat(
+                roomMemberRepository.existsByRoomIdAndMemberId(
+                        roomId,
+                        guestId
+                )
+        ).isTrue();
+
+        assertThat(
+                roomMemberRepository.existsByRoomIdAndMemberId(
+                        otherRoomId,
+                        guestId
+                )
+        ).isFalse();
+
+        // 2. STOMP ERROR 또는 연결 거부 감지
+        CountDownLatch denied = new CountDownLatch(1);
+
+        StompSessionHandlerAdapter handler =
+                new StompSessionHandlerAdapter() {
+
+                    @Override
+                    public void handleFrame(
+                            StompHeaders headers,
+                            Object payload
+                    ) {
+                        denied.countDown();
+                    }
+
+                    @Override
+                    public void handleTransportError(
+                            StompSession session,
+                            Throwable exception
+                    ) {
+                        denied.countDown();
+                    }
+                };
+
+        // 3. 방 A 회원의 실제 HTTP 세션으로 연결
+        StompSession session = connect(
+                testSessionCookie(guestId),
+                handler
+        );
+
+        try {
+            assertThat(session.isConnected()).isTrue();
+
+            // 4. 가입하지 않은 방 B로 채팅 전송 시도
+            sendChat(
+                    session,
+                    otherRoomId,
+                    "cross-room-" + UUID.randomUUID()
+            );
+
+            // 5. 서버가 전송을 거부해야 한다.
+            assertThat(
+                    denied.await(10, TimeUnit.SECONDS)
+            )
+                    .as("다른 방으로의 STOMP SEND는 거부되어야 한다")
+                    .isTrue();
+
+            // 6. 다른 방의 DB에 메시지가 저장되지 않음
+            assertThat(
+                    chatRepository
+                            .findTop50ByRoomIdOrderByIdDesc(otherRoomId)
+            ).isEmpty();
+
+        } finally {
+            close(session);
+        }
+    }
+
     private void awaitOwnerConnectionCount(int expected)
             throws InterruptedException {
 

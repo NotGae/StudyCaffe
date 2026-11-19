@@ -60,26 +60,7 @@ public class StompInboundGuard implements ExecutorChannelInterceptor {
             }
 
             case SUBSCRIBE -> {
-                UUID memberId = getAuthenticatedMemberId(accessor);
-                String destination = accessor.getDestination();
-
-                if (destination == null) {
-                    throw denied();
-                }
-
-                Matcher matcher = ROOM_TOPIC.matcher(destination);
-                if (!matcher.matches()) {
-                    throw denied();
-                }
-
-                Long roomId;
-                try {
-                    roomId = Long.valueOf(matcher.group(1));
-                } catch (NumberFormatException ex) {
-                    throw denied();
-                }
-
-                authorizationService.verifyMembership(memberId, roomId);
+                verifySubscription(accessor);
                 return message;
             }
 
@@ -129,6 +110,38 @@ public class StompInboundGuard implements ExecutorChannelInterceptor {
         }
     }
 
+    private void verifySubscription(
+            StompHeaderAccessor accessor
+    ) {
+        UUID memberId = getAuthenticatedMemberId(accessor);
+
+        String destination = accessor.getDestination();
+
+        if (destination == null) {
+            throw denied();
+        }
+
+        Matcher matcher = ROOM_TOPIC.matcher(destination);
+
+        if (!matcher.matches()) {
+            throw denied();
+        }
+
+        Long roomId;
+
+        try {
+            roomId = Long.valueOf(matcher.group(1));
+        } catch (NumberFormatException ex) {
+            throw denied();
+        }
+
+        // preSend 및 beforeHandle 양쪽에서 실행
+        authorizationService.verifyMembership(
+                memberId,
+                roomId
+        );
+    }
+
     private UUID getAuthenticatedMemberId(
             StompHeaderAccessor accessor
     ) {
@@ -152,17 +165,38 @@ public class StompInboundGuard implements ExecutorChannelInterceptor {
         return oauthUser.getMemberId();
     }
 
+
     @Override
-    public Message<?> beforeHandle(Message<?> message, MessageChannel channel, MessageHandler handler) {
-        var accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+    public Message<?> beforeHandle(
+            Message<?> message,
+            MessageChannel channel,
+            MessageHandler handler
+    ) {
+        var accessor = MessageHeaderAccessor.getAccessor(
+                message,
+                StompHeaderAccessor.class
+        );
+
         if (accessor != null && accessor.getCommand() != null) {
             switch (accessor.getCommand()) {
-                case CONNECT, STOMP, SEND, SUBSCRIBE -> requireActiveHttpSession(accessor);
-                default -> { /* DISCONNECT/UNSUBSCRIBE cleanup remains allowed. */ }
+
+                // 기존 HTTP 세션 재검사 유지
+                case CONNECT, STOMP, SEND ->
+                        requireActiveHttpSession(accessor);
+
+                // 비동기 실행 직전에 구독 권한도 재검사
+                case SUBSCRIBE ->
+                        verifySubscription(accessor);
+
+                // DISCONNECT / UNSUBSCRIBE는 정리 허용
+                default -> {
+                }
             }
         }
+
         return message;
     }
+
 
     private void requireActiveHttpSession(StompHeaderAccessor accessor) {
         var state = HttpSessionWebSocketState.from(accessor.getSessionAttributes());
