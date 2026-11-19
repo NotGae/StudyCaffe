@@ -13,6 +13,7 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
@@ -333,5 +334,111 @@ class StompInboundGuardTest {
         org.mockito.Mockito.verify(authorizationService,
                         org.mockito.Mockito.times(8))
                 .verifyMembership(memberId, 3L);
+    }
+
+    @Test
+    void connectRejectsUntrustedPrincipalEvenWithForgedNativeHeaders() {
+
+        List<java.security.Principal> invalidPrincipals =
+                new java.util.ArrayList<>();
+
+        // HTTP 세션에 인증 주체가 없는 경우
+        invalidPrincipals.add(null);
+
+        // 익명 인증 주체
+        invalidPrincipals.add(
+                new AnonymousAuthenticationToken(
+                        "qa2-key",
+                        "anonymous",
+                        List.of(
+                                new SimpleGrantedAuthority(
+                                        "ROLE_ANONYMOUS"
+                                )
+                        )
+                )
+        );
+
+        // 인증되지 않은 주체
+        invalidPrincipals.add(
+                UsernamePasswordAuthenticationToken.unauthenticated(
+                        "forged-user",
+                        "N/A"
+                )
+        );
+
+        // 인증 상태이지만 프로젝트의 OAuth2 주체가 아닌 경우
+        invalidPrincipals.add(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "forged-user",
+                        "N/A",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER")
+                        )
+                )
+        );
+
+        for (StompCommand command : List.of(
+                StompCommand.CONNECT,
+                StompCommand.STOMP
+        )) {
+            for (java.security.Principal principal
+                    : invalidPrincipals) {
+
+                StompHeaderAccessor accessor =
+                        StompHeaderAccessor.create(command);
+
+                accessor.setSessionAttributes(
+                        Map.of(
+                                HttpSessionWebSocketState.ATTRIBUTE,
+                                HttpSessionWebSocketState.getOrCreate(
+                                        new MockHttpSession()
+                                )
+                        )
+                );
+
+                if (principal != null) {
+                    accessor.setUser(principal);
+                }
+
+                // 클라이언트가 STOMP 인증 정보를 위조한다.
+                accessor.setNativeHeader(
+                        "login",
+                        "victim-user"
+                );
+
+                accessor.setNativeHeader(
+                        "passcode",
+                        "forged-password"
+                );
+
+                accessor.setNativeHeader(
+                        "Authorization",
+                        "Bearer forged-token"
+                );
+
+                Message<byte[]> frame =
+                        MessageBuilder.createMessage(
+                                new byte[0],
+                                accessor.getMessageHeaders()
+                        );
+
+                // 클라이언트 헤더로 서버 인증 검사를
+                // 우회할 수 없어야 한다.
+                assertThatThrownBy(() ->
+                        guard.preSend(frame, null)
+                )
+                        .as(
+                                "command=%s, principal=%s",
+                                command,
+                                principal
+                        )
+                        .isInstanceOf(
+                                AccessDeniedException.class
+                        );
+            }
+        }
+
+        // 인증 실패 시 방 멤버십 조회까지 진행되지 않는다.
+        verifyNoInteractions(authorizationService);
     }
 }
