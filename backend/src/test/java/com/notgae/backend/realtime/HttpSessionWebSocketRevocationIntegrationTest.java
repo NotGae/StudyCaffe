@@ -295,30 +295,72 @@ class HttpSessionWebSocketRevocationIntegrationTest {
         assertClosed(socket);
     }
 
+
     @ParameterizedTest
-    @ValueSource(strings = {"different-site", "different-port"})
-    void realHandshakeRejectsOtherOriginsWithoutRegistering(String kind) throws Exception {
+    @ValueSource(strings = {
+            "different-site",
+            "different-port",
+            "different-scheme",
+            "opaque-origin"
+    })
+    void realHandshakeRejectsOtherOriginsWithoutRegistering(
+            String kind
+    ) throws Exception {
+
         String cookie = login();
-        String origin = kind.equals("different-site") ? "https://external.example.invalid"
-                : "http://localhost:" + (port == 65535 ? port - 1 : port + 1);
+
+        String origin = switch (kind) {
+            case "different-site" ->
+                    "https://external.example.invalid";
+
+            case "different-port" ->
+                    "http://localhost:" +
+                            (port == 65535 ? port - 1 : port + 1);
+
+            case "different-scheme" ->
+                    "https://localhost:" + port;
+
+            case "opaque-origin" -> "null";
+
+            default -> throw new IllegalArgumentException(kind);
+        };
+
         clearInvocations(sessionRegistry);
+
         try {
-            var socket = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(15))
-                    .header(HttpHeaders.COOKIE, cookie).header(HttpHeaders.ORIGIN, origin)
-                    .buildAsync(URI.create("ws://localhost:" + port + "/ws"), new java.net.http.WebSocket.Listener() {})
+            var socket = http.newWebSocketBuilder()
+                    .connectTimeout(Duration.ofSeconds(15))
+                    .header(HttpHeaders.COOKIE, cookie)
+                    .header(HttpHeaders.ORIGIN, origin)
+                    .buildAsync(
+                            URI.create("ws://localhost:" + port + "/ws"),
+                            new java.net.http.WebSocket.Listener() {}
+                    )
                     .get(20, TimeUnit.SECONDS);
+
             socket.abort();
             fail("Cross-origin upgrade unexpectedly succeeded");
+
         } catch (ExecutionException rejected) {
-            assertThat(rejected.getCause()).isInstanceOf(WebSocketHandshakeException.class);
-            var handshake = (WebSocketHandshakeException) rejected.getCause();
-            assertThat(handshake.getResponse().statusCode()).isEqualTo(403);
+            assertThat(rejected.getCause())
+                    .isInstanceOf(WebSocketHandshakeException.class);
+
+            var handshake =
+                    (WebSocketHandshakeException) rejected.getCause();
+
+            assertThat(handshake.getResponse().statusCode())
+                    .isEqualTo(403);
         }
+
         verify(sessionRegistry, never()).register(any());
-        // The same authenticated cookie succeeds through the existing same-origin STOMP path.
+
+        // 정상 Origin에서는 기존 연결이 계속 가능해야 한다.
         assertThat(connect(cookie).isConnected()).isTrue();
-        verify(sessionRegistry, timeout(2000).times(1)).register(any());
+
+        verify(sessionRegistry, timeout(2000).times(1))
+                .register(any());
     }
+
 
     @Test void logoutClosesConnectionAndPreventsReceiveAndChatWrite() throws Exception {
         String cookie = login();

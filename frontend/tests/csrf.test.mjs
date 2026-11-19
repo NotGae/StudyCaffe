@@ -137,3 +137,107 @@ test('bootstrap failure is unavailable, not anonymous, and blocks logout', async
   t.mock.method(globalThis, 'fetch', async url => { assert.equal(url, '/api/csrf'); throw new TypeError('offline'); });
   assert.equal((await getAuth()).authStatus, 'unavailable'); await assert.rejects(logout(), /offline/);
 });
+
+test('caller supplied CSRF header cannot override current cookie', async t => {
+  // 현재 브라우저 쿠키에 저장된 토큰
+  document.cookie = 'XSRF-TOKEN=trusted%2Dtoken';
+
+  let requestCount = 0;
+
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requestCount++;
+
+    assert.equal(url, '/api/probe');
+    assert.equal(init.method, 'POST');
+
+    // 호출자가 전달한 forged-token이 아닌
+    // 실제 쿠키에서 읽은 값이어야 한다.
+    assert.equal(
+      init.headers.get('X-XSRF-TOKEN'),
+      'trusted-token'
+    );
+
+    // 다른 revision 헤더는 그대로 유지한다.
+    assert.equal(
+      init.headers.get('X-Playback-Revision'),
+      '7'
+    );
+
+    assert.equal(init.credentials, 'include');
+
+    return new Response(null, { status: 204 });
+  });
+
+  await apiFetch('/probe', {
+    method: 'POST',
+    headers: {
+      'X-XSRF-TOKEN': 'forged-token',
+      'X-Playback-Revision': '7'
+    }
+  }, 204);
+
+  // 불필요한 토큰 초기화나 중복 요청이 없어야 한다.
+  assert.equal(requestCount, 1);
+});
+
+test('CSRF failure never auto-retries and explicit retry uses rotated cookie', async t => {
+  document.cookie = 'XSRF-TOKEN=expired-token';
+
+  const sentTokens = [];
+
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/probe');
+
+    sentTokens.push(
+      init.headers.get('X-XSRF-TOKEN')
+    );
+
+    if (sentTokens.length === 1) {
+      return Response.json({
+        title: 'CSRF_INVALID',
+        detail: 'server-sensitive-detail'
+      }, { status: 403 });
+    }
+
+    return new Response(null, { status: 204 });
+  });
+
+  // 첫 번째 변경 요청은 CSRF 오류로 실패
+  await assert.rejects(
+    apiFetch('/probe', { method: 'POST' }),
+    error => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, 'CSRF_INVALID');
+
+      assert.match(error.message, /새로고침/);
+
+      // 서버가 전달한 불필요한 상세 정보를
+      // 사용자 오류 메시지에 노출하지 않는다.
+      assert.doesNotMatch(
+        error.message,
+        /server-sensitive-detail/
+      );
+
+      return true;
+    }
+  );
+
+  // 자동 재전송은 없어야 한다.
+  assert.deepEqual(sentTokens, ['expired-token']);
+
+  // 새로운 쿠키가 설정된 상황을 모의
+  document.cookie = 'XSRF-TOKEN=fresh-token';
+
+  // 사용자가 별도로 요청을 다시 실행하는 상황
+  await apiFetch(
+    '/probe',
+    { method: 'POST' },
+    204
+  );
+
+  assert.deepEqual(sentTokens, [
+    'expired-token',
+    'fresh-token'
+  ]);
+});

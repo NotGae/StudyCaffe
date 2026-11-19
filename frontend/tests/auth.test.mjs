@@ -39,3 +39,33 @@ test('logout rejects failure and a still-authenticated session', async t => {
   fetch.mock.mockImplementation(async url => url === '/api/logout' ? new Response(null, { status: 204 }) : Response.json(member));
   await assert.rejects(logout(), /세션 종료/);
 });
+
+test('logout does not report verified success when auth check is unavailable', async t => {
+  const calls = [];
+
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+
+    // 로그아웃 요청 자체는 성공
+    if (url === '/api/logout') {
+      return new Response(null, { status: 204 });
+    }
+
+    // 이후 인증 상태 확인이 서버 오류로 실패
+    if (url === '/api/me') {
+      return new Response(null, { status: 503 });
+    }
+
+    throw new Error('Unexpected request: ' + url);
+  });
+
+  await assert.rejects(
+    logout(),
+    /세션 종료를 확인하지 못했습니다/
+  );
+
+  assert.deepEqual(calls, [
+    '/api/logout',
+    '/api/me'
+  ]);
+});
