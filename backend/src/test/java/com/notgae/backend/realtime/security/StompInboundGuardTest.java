@@ -2,6 +2,8 @@ package com.notgae.backend.realtime.security;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.realtime.session.HttpSessionWebSocketState;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpSession;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,9 +25,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class StompInboundGuardTest {
@@ -332,7 +332,7 @@ class StompInboundGuardTest {
         }
 
         org.mockito.Mockito.verify(authorizationService,
-                        org.mockito.Mockito.times(8))
+                        times(8))
                 .verifyMembership(memberId, 3L);
     }
 
@@ -440,5 +440,236 @@ class StompInboundGuardTest {
 
         // 인증 실패 시 방 멤버십 조회까지 진행되지 않는다.
         verifyNoInteractions(authorizationService);
+    }
+
+    @Test
+    void authenticatedMemberCannotImpersonateAnotherMemberUsingNativeHeaders() {
+
+        UUID forgedMemberId = UUID.randomUUID();
+
+        // 실제 로그인 회원은 해당 방에 속하지 않은 상황
+        doThrow(new AccessDeniedException("not joined"))
+                .when(authorizationService)
+                .verifyMembership(memberId, 3L);
+
+        var oauthUser = new CustomOAuth2User(
+                memberId,
+                Map.of("sub", "real-user"),
+                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        var authentication =
+                new UsernamePasswordAuthenticationToken(
+                        oauthUser,
+                        "N/A",
+                        oauthUser.getAuthorities()
+                );
+
+        for (StompCommand command : List.of(
+                StompCommand.SUBSCRIBE,
+                StompCommand.SEND
+        )) {
+
+            var accessor = StompHeaderAccessor.create(command);
+
+            accessor.setDestination(
+                    command == StompCommand.SUBSCRIBE
+                            ? "/topic/rooms/3/chat"
+                            : "/app/rooms/3/chat.send"
+            );
+
+            accessor.setUser(authentication);
+
+            accessor.setSessionAttributes(
+                    Map.of(
+                            HttpSessionWebSocketState.ATTRIBUTE,
+                            HttpSessionWebSocketState.getOrCreate(
+                                    new MockHttpSession()
+                            )
+                    )
+            );
+
+            // 클라이언트가 다른 회원의 식별자를 전달
+            accessor.setNativeHeader(
+                    "memberId",
+                    forgedMemberId.toString()
+            );
+            accessor.setNativeHeader(
+                    "user-id",
+                    forgedMemberId.toString()
+            );
+            accessor.setNativeHeader(
+                    "login",
+                    forgedMemberId.toString()
+            );
+
+            Message<byte[]> frame =
+                    MessageBuilder.createMessage(
+                            new byte[0],
+                            accessor.getMessageHeaders()
+                    );
+
+            // 실제 로그인한 회원 A의 멤버십으로 검증해야 함
+            assertThatThrownBy(() -> guard.preSend(frame, null))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+
+        // 서버 인증 주체인 memberId로 두 번 검증
+        org.mockito.Mockito.verify(
+                authorizationService,
+                times(2)
+        ).verifyMembership(memberId, 3L);
+
+        // 위조한 회원 ID로는 권한 검증하지 않음
+        org.mockito.Mockito.verify(
+                authorizationService,
+                org.mockito.Mockito.never()
+        ).verifyMembership(
+                org.mockito.ArgumentMatchers.eq(forgedMemberId),
+                org.mockito.ArgumentMatchers.anyLong()
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // 서버가 발행하는 토픽으로 직접 전송
+            "/topic/rooms/3/chat",
+            "/topic/rooms/3/auto-playback",
+
+            // 허용하지 않는 app 명령
+            "/app/rooms/3/chat",
+            "/app/rooms/3/playback",
+
+            // 방 ID 변형
+            "/app/rooms/03/chat.send",
+            "/app/rooms/0/chat.send",
+            "/app/rooms/-1/chat.send",
+            "/app/rooms/*/chat.send",
+
+            // 경로 및 쿼리 변형
+            "/app/rooms/3/chat.send/",
+            "/app/rooms/3/chat.send/extra",
+            "/app/rooms/3/chat.send?roomId=3",
+            "/app/rooms/3/chat.send/../chat.send",
+
+            // Long 범위 초과
+            "/app/rooms/9223372036854775808/chat.send"
+    })
+    void sendRejectsMalformedOrUnauthorizedDestinations(
+            String destination
+    ) {
+
+        var frame = message(StompCommand.SEND, destination);
+
+        assertThatThrownBy(() -> guard.preSend(frame, null))
+                .as("Rejected SEND destination: %s", destination)
+                .isInstanceOf(AccessDeniedException.class);
+
+        // 허용 목록에 없는 목적지라면
+        // DB 기반 멤버십 검증까지 진행하면 안 된다.
+        verifyNoInteractions(authorizationService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // app 목적지는 구독할 수 없음
+            "/app/rooms/3/chat.send",
+
+            // 허용 목록에 없는 토픽
+            "/topic/rooms/3/private",
+
+            // 방 ID 변형
+            "/topic/rooms/03/chat",
+            "/topic/rooms/*/chat",
+
+            // 경로 및 쿼리 변형
+            "/topic/rooms/3/chat/",
+            "/topic/rooms/3/chat?sub=1",
+            "/topic/rooms/3/chat/../members",
+
+            // 다른 메시지 브로커 목적지
+            "/user/queue/reply",
+            "/queue/rooms/3/chat",
+
+            // Long 범위 초과
+            "/topic/rooms/9223372036854775808/chat"
+    })
+    void subscribeRejectsMalformedOrUnauthorizedDestinations(
+            String destination
+    ) {
+
+        var frame = message(StompCommand.SUBSCRIBE, destination);
+
+        assertThatThrownBy(() -> guard.preSend(frame, null))
+                .as("Rejected SUBSCRIBE destination: %s", destination)
+                .isInstanceOf(AccessDeniedException.class);
+
+        // 잘못된 목적지로는 멤버십 검증도 진행하지 않음
+        verifyNoInteractions(authorizationService);
+    }
+
+    @Test
+    void validChatSendRequiresActualRoomMembership() {
+
+        var frame = message(
+                StompCommand.SEND,
+                "/app/rooms/3/chat.send"
+        );
+
+        // 정상 목적지는 인가 검사 후 허용
+        assertThatCode(() -> guard.preSend(frame, null))
+                .doesNotThrowAnyException();
+
+        // 실제 인증 회원과 목적지의 방 ID로 검증
+        verify(authorizationService)
+                .verifyMembership(memberId, 3L);
+    }
+
+    @Test
+    void queuedSubscribeRejectedWhenMembershipRevokedBeforeExecution() {
+
+        var frame = message(
+                StompCommand.SUBSCRIBE,
+                "/topic/rooms/3/chat"
+        );
+
+        // 1. 회원이 가입된 상태에서 최초 검사 통과
+        assertThatCode(() -> guard.preSend(frame, null))
+                .doesNotThrowAnyException();
+
+        // 2. 비동기 처리 대기 중 멤버십이 철회됨
+        doThrow(new AccessDeniedException("membership revoked"))
+                .when(authorizationService)
+                .verifyMembership(memberId, 3L);
+
+        // 3. 실제 실행 직전 재검사에서 거부되어야 함
+        assertThatThrownBy(
+                () -> guard.beforeHandle(frame, null, null)
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verify(authorizationService, times(2))
+                .verifyMembership(memberId, 3L);
+    }
+
+    @Test
+    void queuedSubscribeAllowedWhenMembershipRemainsActive() {
+
+        var frame = message(
+                StompCommand.SUBSCRIBE,
+                "/topic/rooms/3/chat"
+        );
+
+        // 1. 최초 검사 통과
+        assertThatCode(() -> guard.preSend(frame, null))
+                .doesNotThrowAnyException();
+
+        // 2. 실제 실행 시점에도 권한 유지
+        assertThatCode(
+                () -> guard.beforeHandle(frame, null, null)
+        ).doesNotThrowAnyException();
+
+        // 최초 검사 + 실제 실행 직전 검사
+        verify(authorizationService, times(2))
+                .verifyMembership(memberId, 3L);
     }
 }
