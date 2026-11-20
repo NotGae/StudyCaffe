@@ -123,6 +123,9 @@ class StudyRoomPlaybackEventIntegrationTest {
     @MockitoBean
     private YoutubeVideoMetadataClient youtubeClient;
 
+    @MockitoBean
+    private StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
+
     @Autowired StudyRoomAutoPlaybackControlService autoPlayback;
     @Autowired StudyRoomOwnerConnectionRegistry registry;
 

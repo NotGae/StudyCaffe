@@ -101,6 +101,8 @@ class StudyRoomPlaylistConcurrencyIntegrationTest {
     @MockitoBean RoomJoinAttemptLimiter joinAttemptLimiter;
     @MockitoBean YoutubeVideoMetadataClient youtubeClient;
 
+    @MockitoBean StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
+
     @Autowired StudyRoomAutoPlaybackControlService autoPlayback;
     @Autowired StudyRoomOwnerConnectionRegistry registry;
 

@@ -59,6 +59,7 @@ class StudyRoomPlaylistServiceTest {
     @Mock StudyRoomRepository roomRepository;
     @Mock StudyRoomMemberRepository roomMemberRepository;
     @Mock StudyRoomPlaylistItemRepository playlistRepository;
+    @Mock StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
     @Mock JdbcTemplate jdbcTemplate;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock StudyRoomPlaylistAddTxService addTxService;
@@ -705,6 +706,35 @@ class StudyRoomPlaylistServiceTest {
                 jdbcTemplate,
                 eventPublisher
         );
+    }
+
+    @Test
+    void add_metadataAttemptLimitRejectsBeforeYoutubeCall() {
+        doThrow(new ResponseStatusException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "요청 횟수 초과"
+        )).when(metadataAttemptLimiter).acquire(MEMBER_ID);
+
+        assertThatThrownBy(() -> service.add(
+                ROOM_ID,
+                MEMBER_ID,
+                new AddRequest(VIDEO_URL)
+        )).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode().value())
+                        .isEqualTo(429)
+        );
+
+        var ordered = inOrder(addTxService, metadataAttemptLimiter);
+
+        ordered.verify(addTxService)
+                .preflight(ROOM_ID, MEMBER_ID, VIDEO_ID);
+        ordered.verify(metadataAttemptLimiter)
+                .acquire(MEMBER_ID);
+
+        verifyNoInteractions(youtubeClient);
+        verify(addTxService, never())
+                .addValidated(any(), any(), any());
     }
 
     private StudyRoomPlaylistItem queuedItem(Member requester) {

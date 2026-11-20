@@ -249,6 +249,9 @@ class StudyRoomStompNetworkIntegrationTest {
     @MockitoBean
     private YoutubeVideoMetadataClient youtubeClient;
 
+    @MockitoBean
+    private StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
+
     private UUID ownerId;
     private UUID guestId;
     private Long roomId;
