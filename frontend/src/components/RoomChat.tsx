@@ -55,13 +55,40 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
   const connection = useRef<ReturnType<typeof createChat> | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  useEffect(() => {
-    const abort = new AbortController();
-    void detectRoomCapabilities(roomId, abort.signal).then(result => {
-      if (!abort.signal.aborted) { setCapabilities(result); setCapError(""); }
-    }).catch(error => { if (!abort.signal.aborted) { setCapError(error instanceof Error ? error.message : "기능을 확인하지 못했습니다."); void revalidate(); } });
-    return () => abort.abort();
-  }, [roomId, capAttempt, revalidate]);
+
+    useEffect(() => {
+      const abort = new AbortController();
+
+      void detectRoomCapabilities(roomId, abort.signal)
+        .then(result => {
+          if (abort.signal.aborted) return;
+
+          setCapabilities(result);
+          setCapError("");
+        })
+        .catch(error => {
+          if (abort.signal.aborted) return;
+
+          setCapabilities(null);
+
+          const accessDenied =
+            error instanceof ApiError &&
+            [401, 403].includes(error.status);
+
+          setCapError(
+            accessDenied
+              ? "방 접근 권한을 확인하지 못했습니다."
+              : "방 기능을 확인하지 못했습니다. 다시 확인을 눌러 주세요."
+          );
+
+          if (accessDenied) {
+            void revalidate();
+          }
+        });
+
+      return () => abort.abort();
+    }, [roomId, capAttempt, revalidate]);
+
   useEffect(() => {
     if (!capabilities) return;
     let active = true;

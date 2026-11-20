@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../services/api";
 import { sessions } from "../../services/studySessions";
 import type { StudySession } from "../../services/studySessions";
+import { createStudySessionSync } from "./studySessionSync";
 export function useStudySession() {
   const [snapshot, setSnapshot] = useState<{ session: StudySession; receivedAt: number } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -15,6 +16,9 @@ export function useStudySession() {
   const locked = useRef(false);
   const mounted = useRef(false);
   const readController = useRef<AbortController | null>(null);
+  const syncHandler = useRef<
+    ReturnType<typeof createStudySessionSync> | null
+  >(null);
   const refresh = useCallback(async () => {
     const version = ++sequence.current;
     readController.current?.abort();
@@ -33,23 +37,70 @@ export function useStudySession() {
     } finally { if (mounted.current && version === sequence.current) setLoading(false); }
   }, []);
   const cancelRead = useCallback(() => { ++sequence.current; readController.current?.abort(); }, []);
-  useEffect(() => {
-    mounted.current = true;
-    const sync = () => { if (!locked.current && document.visibilityState === "visible") void refresh(); };
-    void Promise.resolve().then(() => { if (mounted.current) sync(); });
-    window.addEventListener("focus", sync);
-    window.addEventListener("pageshow", sync);
-    document.addEventListener("visibilitychange", sync);
-    window.addEventListener("study-session-changed", sync);
-    let channel: BroadcastChannel | undefined;
-    try { channel = new BroadcastChannel("notgae-study"); channel.onmessage = sync; } catch { /* Optional cross-tab enhancement. */ }
-    return () => {
-      mounted.current = false; cancelRead();
-      window.removeEventListener("focus", sync); window.removeEventListener("pageshow", sync);
-      document.removeEventListener("visibilitychange", sync);
-      window.removeEventListener("study-session-changed", sync); channel?.close();
-    };
-  }, [refresh, cancelRead]);
+
+    useEffect(() => {
+      mounted.current = true;
+
+      const handler = createStudySessionSync(
+        () => document.visibilityState === "visible" && !locked.current,
+        () => { void refresh(); },
+        () => {
+          setHistoryVersion(v => v + 1);
+          setStatisticsVersion(v => v + 1);
+        }
+      );
+
+      syncHandler.current = handler;
+
+      let channel: BroadcastChannel | undefined;
+
+      try {
+        channel = new BroadcastChannel("notgae-study");
+
+        channel.onmessage = event => {
+          if (event.data === "changed") {
+            handler.externalChanged();
+          }
+        };
+      } catch {
+        // BroadcastChannel을 지원하지 않는 환경도 허용한다.
+      }
+
+      const sync = handler.sync;
+
+      const resume = () => {
+        if (channel) {
+          sync();
+        } else {
+          // BroadcastChannel이 없다면 화면 복귀 시 기록도 무효화
+          handler.externalChanged();
+        }
+      };
+
+      void Promise.resolve().then(sync);
+
+      window.addEventListener("focus", resume);
+      window.addEventListener("pageshow", resume);
+      document.addEventListener("visibilitychange", resume);
+      window.addEventListener("study-session-changed", sync);
+
+      return () => {
+        mounted.current = false;
+
+        handler.dispose();
+        syncHandler.current = null;
+
+        cancelRead();
+
+        window.removeEventListener("focus", resume);
+        window.removeEventListener("pageshow", resume);
+        document.removeEventListener("visibilitychange", resume);
+        window.removeEventListener("study-session-changed", sync);
+
+        channel?.close();
+      };
+    }, [refresh, cancelRead]);
+
   async function mutate(action: () => Promise<StudySession>) {
     if (locked.current || loading || error || expired) return false;
     locked.current = true; ++sequence.current; readController.current?.abort();
@@ -74,7 +125,13 @@ export function useStudySession() {
       }
     } finally {
       locked.current = false;
-      if (mounted.current) setPending(false);
+
+      // 변경 요청 중 도착한 다른 탭의 알림을 반영한다.
+      syncHandler.current?.afterMutation();
+
+      if (mounted.current) {
+        setPending(false);
+      }
     }
   }
   return { snapshot, loading, pending, error, notice, expired, historyVersion, statisticsVersion, refresh, mutate };
