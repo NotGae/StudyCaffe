@@ -21,9 +21,28 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, expected
   const response = await fetch(`/api${path}`, { ...init, headers, credentials: "include", cache: "no-store", redirect: "error" });
   if (!response.ok) {
     let problem: { title?: string; detail?: string } = {};
+
     if (response.headers.get("content-type")?.includes("json")) {
-      try { problem = await response.json(); } catch { /* Empty or invalid error body. */ }
+      try {
+        const body: unknown = await response.json();
+
+        if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+          const fields = body as Record<string, unknown>;
+
+          problem = {
+            title: typeof fields.title === "string"
+              ? fields.title
+              : undefined,
+            detail: typeof fields.detail === "string"
+              ? fields.detail
+              : undefined,
+          };
+        }
+      } catch {
+        // 잘못된 오류 본문이어도 실제 HTTP 상태는 유지한다.
+      }
     }
+
     if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("auth-expired"));
     const messages: Record<number, string> = { 400: "입력값을 확인해 주세요.", 401: "로그인이 필요하거나 세션이 만료되었습니다.", 403: "이 작업을 수행할 권한이 없습니다.", 404: "요청한 정보를 찾을 수 없습니다.", 409: "현재 상태에서는 이 작업을 수행할 수 없습니다." };
     const csrfFailure = response.status === 403 && problem.title === "CSRF_INVALID";
