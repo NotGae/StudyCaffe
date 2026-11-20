@@ -10,6 +10,7 @@ import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
 import com.notgae.backend.studyroom.service.RoomJoinAttemptLimiter;
 import com.notgae.backend.studyroom.service.StudyRoomService;
 
+import com.notgae.backend.studyroom.service.StudyRoomVideoMetadataAttemptLimiter;
 import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
 import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
 import jakarta.servlet.http.HttpServletRequest;
@@ -144,6 +145,9 @@ class StudyRoomPlaylistHttpIntegrationTest {
 
     @MockitoBean
     private YoutubeVideoMetadataClient youtubeClient;
+
+    @MockitoBean
+    private StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
 
     private final HttpClient httpClient =
             HttpClient.newHttpClient();

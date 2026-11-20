@@ -7,6 +7,7 @@ import com.notgae.backend.studyroom.domain.*;
 
 import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos;
 import com.notgae.backend.studyroom.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.service.StudyRoomVideoMetadataAttemptLimiter;
 import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
 import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +106,9 @@ class StudyRoomPlaylistPersistenceIntegrationTest {
 
     @MockitoBean
     private YoutubeVideoMetadataClient youtubeClient;
+
+    @MockitoBean
+    private StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
 
     private Long roomId;
     private UUID ownerId;

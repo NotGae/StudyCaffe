@@ -42,6 +42,7 @@ public class StudyRoomPlaylistService {
     private final YoutubeVideoMetadataClient youtubeClient;
     private final JdbcTemplate jdbcTemplate;
     private final ApplicationEventPublisher eventPublisher;
+    private final StudyRoomVideoMetadataAttemptLimiter metadataAttemptLimiter;
 
     private final Clock clock;
     // =========================================
@@ -86,16 +87,18 @@ public class StudyRoomPlaylistService {
                 request.url()
         );
 
-        // 3. DB 사전 검사
-        // 가입 상태, 같이보기, 중복, 개수, 신청 간격
         addTxService.preflight(
                 roomId,
                 memberId,
                 videoId
         );
 
-        // 4. 실제 YouTube Data API 검증
-        // 이 구간은 DB 트랜잭션 밖에서 실행
+        // 사전 자격 검사를 통과한 회원의 외부 API 요청 시도를 제한한다.
+        // 외부 API가 실패하더라도 시도 횟수는 소비된다.
+        metadataAttemptLimiter.acquire(memberId);
+
+        // 실제 YouTube Data API 검증
+        // DB 트랜잭션 밖에서 실행한다.
         ValidatedYoutubeVideo video =
                 youtubeClient.validate(videoId);
 
