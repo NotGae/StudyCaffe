@@ -45,6 +45,9 @@ public class WebSocketConfig
 
         // 서버 -> 구독한 클라이언트
         registry.enableSimpleBroker("/topic");
+
+        // 같은 STOMP 세션에 발행한 메시지의 순서를 보존한다.
+        registry.setPreservePublishOrder(true);
     }
 
     @Override

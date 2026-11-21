@@ -2217,6 +2217,68 @@ class StudyRoomStompNetworkIntegrationTest {
         }
     }
 
+    @Test
+    void studyStatus_backToBackPauseResume_preservesPublishOrder()
+            throws Exception {
+
+        StompSession ownerSession = connect(
+                testSessionCookie(ownerId),
+                new StompSessionHandlerAdapter() {
+                }
+        );
+
+        try {
+            BlockingQueue<String> inbox =
+                    subscribeStudyStatusAndAwaitReady(
+                            ownerSession,
+                            roomId
+                    );
+
+            // 공부 시작 후 첫 이벤트 확인
+            var started = studySessionService.start(
+                    roomId,
+                    guestId
+            );
+
+            String startEvent =
+                    inbox.poll(10, TimeUnit.SECONDS);
+
+            assertThat(startEvent).isNotNull();
+            assertThat(startEvent)
+                    .contains("\"status\":\"STUDYING\"");
+
+            // 이벤트 수신을 기다리지 않고 두 명령을 연속 실행
+            studySessionService.pause(
+                    started.id(),
+                    guestId
+            );
+
+            studySessionService.resume(
+                    started.id(),
+                    guestId
+            );
+
+            // 같은 STOMP 세션에서 발행 순서대로 수신하는지 확인
+            String pauseEvent =
+                    inbox.poll(10, TimeUnit.SECONDS);
+
+            String resumeEvent =
+                    inbox.poll(10, TimeUnit.SECONDS);
+
+            assertThat(pauseEvent).isNotNull();
+            assertThat(resumeEvent).isNotNull();
+
+            assertThat(pauseEvent)
+                    .contains("\"status\":\"PAUSED\"");
+
+            assertThat(resumeEvent)
+                    .contains("\"status\":\"STUDYING\"");
+
+        } finally {
+            close(ownerSession);
+        }
+    }
+
     private void awaitOwnerConnectionCount(int expected)
             throws InterruptedException {
 
