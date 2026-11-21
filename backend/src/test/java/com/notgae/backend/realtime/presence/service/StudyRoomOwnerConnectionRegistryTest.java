@@ -292,4 +292,195 @@ class StudyRoomOwnerConnectionRegistryTest {
             )).isTrue();
         }
     }
+
+    @Test
+    void unrelatedMemberConnection_doesNotWaitForOfflineAction()
+            throws Exception {
+
+        // A 회원이 마지막 연결을 종료
+        registry.connected("owner-tab", OWNER_ID);
+
+        var offline = registry.disconnected("owner-tab")
+                .orElseThrow();
+
+        CountDownLatch actionEntered = new CountDownLatch(1);
+        CountDownLatch releaseAction = new CountDownLatch(1);
+        CountDownLatch otherStarted = new CountDownLatch(1);
+
+        var executor = Executors.newFixedThreadPool(2);
+
+        try {
+            // A의 오프라인 처리가 DB 지연 등으로 멈춘 상황 재현
+            var offlineFuture = executor.submit(() ->
+                    registry.runIfStillOffline(
+                            OWNER_ID,
+                            offline.generation(),
+                            () -> {
+                                actionEntered.countDown();
+
+                                try {
+                                    if (!releaseAction.await(
+                                            10, TimeUnit.SECONDS
+                                    )) {
+                                        throw new IllegalStateException(
+                                                "작업 해제 대기 시간 초과"
+                                        );
+                                    }
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException(ex);
+                                }
+                            }
+                    )
+            );
+
+            assertThat(actionEntered.await(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            // 전혀 다른 회원 B가 연결을 시도
+            var otherFuture = executor.submit(() -> {
+                otherStarted.countDown();
+
+                return registry.connected(
+                        "guest-tab",
+                        GUEST_ID
+                );
+            });
+
+            assertThat(otherStarted.await(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            // A의 작업이 진행 중이어도 B는 연결 가능해야 함
+            var otherTransition = otherFuture.get(
+                    1, TimeUnit.SECONDS
+            );
+
+            assertThat(otherTransition).isPresent();
+            assertThat(otherTransition.orElseThrow().online())
+                    .isTrue();
+
+            // A의 작업 종료
+            releaseAction.countDown();
+
+            assertThat(offlineFuture.get(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+        } finally {
+            releaseAction.countDown();
+
+            executor.shutdownNow();
+
+            assertThat(executor.awaitTermination(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+        }
+    }
+
+    @Test
+    void duplicateSessionIdAcrossMembers_isRejected() {
+        registry.connected("shared-session", OWNER_ID);
+
+        assertThatThrownBy(() ->
+                registry.connected("shared-session", GUEST_ID)
+        ).isInstanceOf(IllegalStateException.class);
+
+        assertThat(registry.connectionCount(OWNER_ID))
+                .isEqualTo(1);
+
+        assertThat(registry.connectionCount(GUEST_ID))
+                .isZero();
+
+        assertThat(registry.disconnected("shared-session"))
+                .isPresent();
+
+        assertThat(registry.connectionCount(OWNER_ID))
+                .isZero();
+    }
+
+    @Test
+    void runIfOnline_blocksSameOwnerButNotOtherMember()
+            throws Exception {
+
+        registry.connected("owner-tab", OWNER_ID);
+
+        CountDownLatch actionEntered = new CountDownLatch(1);
+        CountDownLatch releaseAction = new CountDownLatch(1);
+        CountDownLatch disconnectStarted = new CountDownLatch(1);
+
+        var executor = Executors.newFixedThreadPool(3);
+
+        try {
+            var actionFuture = executor.submit(() ->
+                    registry.runIfOnline(
+                            OWNER_ID,
+                            () -> {
+                                actionEntered.countDown();
+
+                                try {
+                                    if (!releaseAction.await(
+                                            10, TimeUnit.SECONDS
+                                    )) {
+                                        throw new IllegalStateException(
+                                                "작업 대기 시간 초과"
+                                        );
+                                    }
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException(ex);
+                                }
+                            }
+                    )
+            );
+
+            assertThat(actionEntered.await(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            // 다른 회원은 A의 작업과 관계없이 연결 가능
+            var otherFuture = executor.submit(() ->
+                    registry.connected("guest-tab", GUEST_ID)
+            );
+
+            assertThat(otherFuture.get(
+                    1, TimeUnit.SECONDS
+            )).isPresent();
+
+            // 동일 회원의 연결 종료는 A의 작업 완료까지 대기
+            var disconnectFuture = executor.submit(() -> {
+                disconnectStarted.countDown();
+                return registry.disconnected("owner-tab");
+            });
+
+            assertThat(disconnectStarted.await(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            assertThatThrownBy(() ->
+                    disconnectFuture.get(
+                            250, TimeUnit.MILLISECONDS
+                    )
+            ).isInstanceOf(TimeoutException.class);
+
+            releaseAction.countDown();
+
+            assertThat(actionFuture.get(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+
+            assertThat(disconnectFuture.get(
+                    5, TimeUnit.SECONDS
+            )).isPresent();
+
+        } finally {
+            releaseAction.countDown();
+            executor.shutdownNow();
+
+            assertThat(executor.awaitTermination(
+                    5, TimeUnit.SECONDS
+            )).isTrue();
+        }
+    }
 }
