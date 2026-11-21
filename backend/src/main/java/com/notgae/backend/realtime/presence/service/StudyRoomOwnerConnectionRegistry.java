@@ -2,180 +2,165 @@ package com.notgae.backend.realtime.presence.service;
 
 import org.springframework.stereotype.Component;
 
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 @Component
 public class StudyRoomOwnerConnectionRegistry {
 
-    // sessionId -> memberId
-    private final Map<String, UUID> sessionOwners =
-            new HashMap<>();
+    // 전체 STOMP sessionId의 소유권은 원자적으로 관리한다.
+    private final ConcurrentMap<String, UUID> sessionOwners =
+            new ConcurrentHashMap<>();
 
-    // memberId -> 활성 sessionId 집합
-    private final Map<UUID, Set<String>> memberSessions =
-            new HashMap<>();
+    // 회원별로 독립된 락과 연결 상태를 가진다.
+    // 과거 generation 재사용(ABA)을 막기 위해 상태 객체를 제거하지 않는다.
+    private final ConcurrentMap<UUID, MemberState> memberStates =
+            new ConcurrentHashMap<>();
 
-    // 회원별 연결 상태 변경 세대
-    private final Map<UUID, Long> generations =
-            new HashMap<>();
+    private static final class MemberState {
+        private final Set<String> sessions = new HashSet<>();
+        private long generation;
+    }
 
-    /**
-     * 인증된 STOMP 세션 연결.
-     *
-     * 같은 회원의 첫 연결에만 ONLINE 전이를 반환한다.
-     */
-    public synchronized Optional<Transition> connected(
+    private MemberState stateFor(UUID memberId) {
+        return memberStates.computeIfAbsent(
+                memberId,
+                ignored -> new MemberState()
+        );
+    }
+
+    /** 같은 회원의 첫 연결에만 ONLINE 전이를 반환한다. */
+    public Optional<Transition> connected(
             String sessionId,
             UUID memberId
     ) {
         requireSessionId(sessionId);
         Objects.requireNonNull(memberId, "memberId");
 
-        UUID previousOwner = sessionOwners.get(sessionId);
-
-        // CONNECT 이벤트 중복 수신
-        if (memberId.equals(previousOwner)) {
-            return Optional.empty();
-        }
-
-        // 다른 회원의 세션 ID로 재등록하는 것은 허용하지 않음
-        if (previousOwner != null) {
-            throw new IllegalStateException(
-                    "이미 다른 회원에게 등록된 WebSocket 세션입니다."
+        MemberState state = stateFor(memberId);
+        synchronized (state) {
+            UUID previousOwner = sessionOwners.putIfAbsent(
+                    sessionId,
+                    memberId
             );
-        }
 
-        Set<String> sessions =
-                memberSessions.computeIfAbsent(
-                        memberId,
-                        ignored -> new HashSet<>()
+            if (memberId.equals(previousOwner)) {
+                return Optional.empty();
+            }
+            if (previousOwner != null) {
+                throw new IllegalStateException(
+                        "이미 다른 회원에게 등록된 WebSocket 세션입니다."
                 );
+            }
 
-        boolean wasOffline = sessions.isEmpty();
+            boolean wasOffline = state.sessions.isEmpty();
+            state.sessions.add(sessionId);
 
-        sessions.add(sessionId);
-        sessionOwners.put(sessionId, memberId);
+            if (!wasOffline) {
+                return Optional.empty();
+            }
 
-        // 이미 다른 탭이 연결되어 있으면
-        // 온라인 상태는 변경되지 않음
-        if (!wasOffline) {
-            return Optional.empty();
+            return Optional.of(new Transition(
+                    memberId,
+                    true,
+                    nextGeneration(state)
+            ));
         }
-
-        return Optional.of(
-                new Transition(
-                        memberId,
-                        true,
-                        nextGeneration(memberId)
-                )
-        );
     }
 
-    /**
-     * STOMP 세션 종료.
-     *
-     * 마지막 연결이 종료됐을 때만 OFFLINE 전이를 반환한다.
-     * 동일한 DISCONNECT가 반복되어도 안전하다.
-     */
-    public synchronized Optional<Transition> disconnected(
-            String sessionId
-    ) {
+    /** 마지막 연결이 종료됐을 때만 OFFLINE 전이를 반환한다. */
+    public Optional<Transition> disconnected(String sessionId) {
         requireSessionId(sessionId);
 
-        UUID memberId = sessionOwners.remove(sessionId);
-
-        // 중복 DISCONNECT 또는 등록되지 않은 세션
+        UUID memberId = sessionOwners.get(sessionId);
         if (memberId == null) {
             return Optional.empty();
         }
 
-        Set<String> sessions = memberSessions.get(memberId);
-
-        if (sessions == null) {
+        MemberState state = memberStates.get(memberId);
+        if (state == null) {
             return Optional.empty();
         }
 
-        sessions.remove(sessionId);
+        synchronized (state) {
+            // 이 사이 sessionId가 해제·재사용됐더라도 새 소유권은 지우지 않는다.
+            if (!sessionOwners.remove(sessionId, memberId)) {
+                return Optional.empty();
+            }
 
-        // 다른 탭이 남아 있으면 ONLINE 유지
-        if (!sessions.isEmpty()) {
-            return Optional.empty();
+            if (!state.sessions.remove(sessionId)) {
+                return Optional.empty();
+            }
+            if (!state.sessions.isEmpty()) {
+                return Optional.empty();
+            }
+
+            return Optional.of(new Transition(
+                    memberId,
+                    false,
+                    nextGeneration(state)
+            ));
         }
-
-        memberSessions.remove(memberId);
-
-        return Optional.of(
-                new Transition(
-                        memberId,
-                        false,
-                        nextGeneration(memberId)
-                )
-        );
     }
 
-    public synchronized boolean isOnline(UUID memberId) {
+    public boolean isOnline(UUID memberId) {
         return connectionCount(memberId) > 0;
     }
 
-    public synchronized int connectionCount(UUID memberId) {
-        Set<String> sessions = memberSessions.get(memberId);
-
-        return sessions == null ? 0 : sessions.size();
+    public int connectionCount(UUID memberId) {
+        if (memberId == null) {
+            return 0;
+        }
+        MemberState state = memberStates.get(memberId);
+        if (state == null) {
+            return 0;
+        }
+        synchronized (state) {
+            return state.sessions.size();
+        }
     }
 
-    /**
-     * 현재 연결 상태와 세대 번호를 함께 확인한다.
-     *
-     * 오래된 연결/종료 이벤트가 뒤늦게 처리되는 것을
-     * 판단할 때 사용한다.
-     */
-    public synchronized boolean isCurrent(
-            Transition transition
-    ) {
-        Objects.requireNonNull(transition);
+    /** 이전 세대의 연결/종료 이벤트를 구별한다. */
+    public boolean isCurrent(Transition transition) {
+        Objects.requireNonNull(transition, "transition");
 
-        long currentGeneration = generations.getOrDefault(
-                transition.memberId(),
-                0L
-        );
-
-        return currentGeneration == transition.generation()
-                && isOnline(transition.memberId())
-                == transition.online();
+        MemberState state = transition.memberId() == null
+                ? null : memberStates.get(transition.memberId());
+        if (state == null) {
+            return transition.generation() == 0L && !transition.online();
+        }
+        synchronized (state) {
+            return state.generation == transition.generation()
+                    && !state.sessions.isEmpty() == transition.online();
+        }
     }
 
-    public synchronized ConnectionSnapshot snapshot(
-            UUID memberId
-    ) {
-        Objects.requireNonNull(memberId);
+    public ConnectionSnapshot snapshot(UUID memberId) {
+        Objects.requireNonNull(memberId, "memberId");
 
-        int count = connectionCount(memberId);
-
-        return new ConnectionSnapshot(
-                memberId,
-                count > 0,
-                count,
-                generations.getOrDefault(memberId, 0L)
-        );
+        MemberState state = memberStates.get(memberId);
+        if (state == null) {
+            return new ConnectionSnapshot(memberId, false, 0, 0L);
+        }
+        synchronized (state) {
+            int count = state.sessions.size();
+            return new ConnectionSnapshot(
+                    memberId,
+                    count > 0,
+                    count,
+                    state.generation
+            );
+        }
     }
 
-    private long nextGeneration(UUID memberId) {
-
-        long current = generations.getOrDefault(
-                memberId,
-                0L
-        );
-
-        long next = Math.addExact(current, 1L);
-        generations.put(memberId, next);
-
-        return next;
+    private long nextGeneration(MemberState state) {
+        state.generation = Math.addExact(state.generation, 1L);
+        return state.generation;
     }
 
     private void requireSessionId(String sessionId) {
@@ -200,15 +185,11 @@ public class StudyRoomOwnerConnectionRegistry {
     ) {}
 
     /**
-     * 현재 회원이 지정한 generation의 OFFLINE 상태일 때만
-     * 중단 작업을 실행한다.
-     *
-     * 다른 스레드의 connected()/disconnected()와
-     * 동일한 monitor를 사용하여 재접속과 중단 처리를 직렬화한다.
-     *
-     * 주의: action이 완료될 때까지 Registry의 락을 유지한다.
+     * 현재 회원이 지정한 generation의 OFFLINE 상태일 때만 실행한다.
+     * 해당 회원의 락을 action 종료까지 유지하여 재접속과 DB 커밋을 직렬화한다.
+     * 다른 회원의 연결 처리에는 영향을 주지 않는다.
      */
-    public synchronized boolean runIfStillOffline(
+    public boolean runIfStillOffline(
             UUID memberId,
             long expectedGeneration,
             Runnable action
@@ -216,45 +197,45 @@ public class StudyRoomOwnerConnectionRegistry {
         Objects.requireNonNull(memberId, "memberId");
         Objects.requireNonNull(action, "action");
 
-        if (expectedGeneration <= 0) {
+        if (expectedGeneration <= 0L) {
             return false;
         }
 
-        long currentGeneration =
-                generations.getOrDefault(memberId, 0L);
-
-        if (currentGeneration != expectedGeneration) {
+        MemberState state = memberStates.get(memberId);
+        if (state == null) {
             return false;
         }
-
-        if (isOnline(memberId)) {
-            return false;
+        synchronized (state) {
+            if (state.generation != expectedGeneration
+                    || !state.sessions.isEmpty()) {
+                return false;
+            }
+            action.run();
+            return true;
         }
-
-        action.run();
-
-        return true;
     }
 
     /**
-     * 회원이 온라인인 동안에만 작업을 실행한다.
-     *
-     * 작업이 끝날 때까지 연결 상태 변경과 직렬화한다.
-     * action 내부에서는 별도 @Transactional 서비스가
-     * 호출되어 DB COMMIT까지 완료되어야 한다.
+     * 현재 회원이 ONLINE인 동안에만 실행한다.
+     * action은 별도 @Transactional 서비스 호출을 통해 DB 커밋까지 끝내야 한다.
      */
-    public synchronized boolean runIfOnline(
+    public boolean runIfOnline(
             UUID memberId,
             Runnable action
     ) {
         Objects.requireNonNull(memberId, "memberId");
         Objects.requireNonNull(action, "action");
 
-        if (!isOnline(memberId)) {
+        MemberState state = memberStates.get(memberId);
+        if (state == null) {
             return false;
         }
-
-        action.run();
-        return true;
+        synchronized (state) {
+            if (state.sessions.isEmpty()) {
+                return false;
+            }
+            action.run();
+            return true;
+        }
     }
 }
