@@ -1,6 +1,7 @@
 package com.notgae.backend.realtime.listener;
 
 import com.notgae.backend.realtime.event.StudyRoomOwnerConnectionChangedEvent;
+import com.notgae.backend.realtime.event.StudyRoomOwnerLookupFailedEvent;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry.Transition;
 
@@ -13,12 +14,15 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataAccessException;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.messaging.SessionConnectedEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.security.Principal;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +34,7 @@ public class StudyRoomOwnerStompConnectionListener {
     private final StudyRoomOwnerConnectionRegistry registry;
     private final StudyRoomMemberRepository roomMemberRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     /**
      * STOMP CONNECTED 완료 시 호출.
@@ -59,23 +64,56 @@ public class StudyRoomOwnerStompConnectionListener {
      */
     @EventListener
     public void onDisconnected(SessionDisconnectEvent event) {
-
         registry.disconnected(event.getSessionId())
-                .ifPresent(this::publishOwnerChange);
+                .ifPresent(transition ->
+                        publishOwnerChange(
+                                transition,
+                                clock.instant()
+                        )
+                );
     }
 
     /**
      * 실제 스터디룸 방장일 때만 내부 이벤트 발행.
      */
     private void publishOwnerChange(Transition transition) {
+        publishOwnerChange(transition, null);
+    }
 
+    private void publishOwnerChange(
+            Transition transition,
+            Instant disconnectedAt
+    ) {
         UUID memberId = transition.memberId();
 
-        Optional<Long> roomId =
-                roomMemberRepository.findActiveOwnedRoomId(
+        Optional<Long> roomId;
+
+        try {
+            roomId = roomMemberRepository.findActiveOwnedRoomId(
+                    memberId,
+                    StudyRoomStatus.ACTIVE
+            );
+        } catch (DataAccessException ex) {
+            if (!transition.online() && disconnectedAt != null) {
+                log.warn(
+                        "Owner room lookup failed after disconnect: ownerId={}, generation={}",
                         memberId,
-                        StudyRoomStatus.ACTIVE
+                        transition.generation(),
+                        ex
                 );
+
+                eventPublisher.publishEvent(
+                        new StudyRoomOwnerLookupFailedEvent(
+                                memberId,
+                                transition.generation(),
+                                disconnectedAt
+                        )
+                );
+                return;
+            }
+
+            throw ex;
+        }
 
         if (roomId.isEmpty()) {
             return;
