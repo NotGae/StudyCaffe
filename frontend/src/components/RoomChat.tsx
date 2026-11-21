@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { useNavigate, useRevalidator } from "react-router-dom";
 import { chatContent, chatTime, createChat } from "../services/studyRoomChat";
 import type { ChatStatus } from "../services/studyRoomChat";
-import { createChatHistory, mergeChatMessages } from "../services/studyRoomChatHistory";
+import { createChatHistory } from "../services/studyRoomChatHistory";
 import type { HistoryState } from "../services/studyRoomChatHistory";
 import type { PresenceState } from "../services/studyRoomPresence";
 import { ParticipantGrid } from "./ParticipantGrid";
@@ -40,6 +40,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
   const bubbleSeen = useRef(new Set<number>());
   const rosterConnection = useRef<ReturnType<typeof createRoomRoster> | null>(null);
   const historyConnection = useRef<ReturnType<typeof createChatHistory> | null>(null);
+  const retainedMessages = useRef<HistoryState["messages"]>([]);
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const [status, setStatus] = useState<ChatStatus>("connecting");
   const [notice, setNotice] = useState("");
@@ -128,6 +129,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
           if (!active || membershipCheck.signal.aborted) return;
           if (error instanceof ApiError && error.status === 401) {
             records.dispose(); setDraft("");
+            retainedMessages.current = [];
             setHistory({ messages: [], loading: false, initialized: false, hasNext: false, error: "" });
             setNotice("로그인이 만료되었습니다. 다시 로그인해 주세요.");
             void revalidate();
@@ -145,11 +147,12 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       }
       for (const message of next.messages) seen.current.add(message.id);
       while (seen.current.size > 1000) seen.current.delete(seen.current.values().next().value!);
-      setHistory(current => ({ ...next, messages: mergeChatMessages(current.messages, next.messages) }));
+      retainedMessages.current = next.messages;
+      setHistory(next);
     }, () => {
       void chat.disconnect();
       handleStatus("error", "채팅 기록 조회 권한을 확인하지 못했습니다.", true);
-    }, capabilities.history ? undefined : async () => ({ messages: [], hasNext: false, nextCursor: null }));
+    }, capabilities.history ? undefined : async () => ({ messages: [], hasNext: false, nextCursor: null }), retainedMessages.current);
     historyConnection.current = records;
     const liveBubbles = createChatBubbles(roomId, next => { if (active) setBubbles(next); }, bubbleSeen.current);
     const profiles = createRoomRoster(roomId, next => { if (active) setRoster(next); }, () => {
@@ -180,6 +183,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       membershipCheck.abort();
       liveBubbles.clear(); profiles.dispose();
       clearTimeout(retry); records.dispose(); void chat.disconnect(); clearTimeout(echoTimeout.current); awaitingEcho.current = null; setSending(false);
+      retainedMessages.current = [];
       setHistory({ messages: [], loading: false, initialized: false, hasNext: false, error: "" });
       setDraft(""); setAutoPlayback(emptyAutoPlayback()); setStatus("disconnected"); setNotice(event?.type === "auth-expired" ? "로그인이 만료되었습니다. 다시 로그인해 주세요." : "연결을 종료했습니다. 다시 연결하려면 로그인과 소속을 확인해 주세요.");
     };

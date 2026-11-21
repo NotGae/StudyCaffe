@@ -26,26 +26,97 @@ export async function getRoomChatHistory(roomId: number, opts: { size?: number; 
 export function mergeChatMessages(current: ChatMessage[], incoming: ChatMessage[]) {
   return [...new Map([...current, ...incoming].map(m => [m.id, m])).values()].sort((a, b) => a.id - b.id);
 }
+
+function upsertChatMessage(
+  messages: ChatMessage[],
+  message: ChatMessage
+): ChatMessage[] {
+  let left = 0;
+  let right = messages.length;
+
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+
+    if (messages[mid].id < message.id) {
+      left = mid + 1;
+    } else {
+      right = mid;
+    }
+  }
+
+  if (left < messages.length &&
+      messages[left].id === message.id &&
+      messages[left] === message) {
+    return messages;
+  }
+
+  const updated = messages.slice();
+
+  if (left < updated.length &&
+      updated[left].id === message.id) {
+    updated[left] = message;
+  } else {
+    updated.splice(left, 0, message);
+  }
+
+  return updated;
+}
+
 export type HistoryState = { messages: ChatMessage[]; loading: boolean; initialized: boolean; hasNext: boolean; error: string };
 
 // One instance per connection: late REST responses and socket events cannot cross rooms.
-export function createChatHistory(roomId: number, changed: (state: HistoryState, older: boolean) => void,
-  denied: () => void, fetchHistory = getRoomChatHistory) {
-  let state: HistoryState = { messages: [], loading: false, initialized: false, hasNext: false, error: "" };
+export function createChatHistory(
+  roomId: number,
+  changed: (state: HistoryState, older: boolean) => void,
+  denied: () => void,
+  fetchHistory = getRoomChatHistory,
+  initialMessages: ChatMessage[] = []
+) {
+  let state: HistoryState = {
+    messages: initialMessages,
+    loading: false,
+    initialized: false,
+    hasNext: false,
+    error: ""
+  };
   let cursor: number | undefined;
   let buffered: ChatMessage[] = [];
   let stopped = false;
   const abort = new AbortController();
   const emit = (older = false) => changed({ ...state }, older);
   return {
+
     receive(message: ChatMessage) {
       if (stopped || message.roomId !== roomId) return;
+
       if (!state.initialized) {
-        buffered = mergeChatMessages(buffered, [message]);
-        if (state.error) { state = { ...state, messages: mergeChatMessages(state.messages, [message]) }; emit(); }
+        buffered = upsertChatMessage(buffered, message);
+
+        if (state.error) {
+          state = {
+            ...state,
+            messages: upsertChatMessage(
+              state.messages,
+              message
+            )
+          };
+          emit();
+        }
+
+        return;
       }
-      else { state = { ...state, messages: mergeChatMessages(state.messages, [message]) }; emit(); }
+
+      const messages = upsertChatMessage(
+        state.messages,
+        message
+      );
+
+      if (messages === state.messages) return;
+
+      state = { ...state, messages };
+      emit();
     },
+
     async load() {
       if (stopped || state.loading || (state.initialized && !state.hasNext)) return;
       const older = state.initialized;
@@ -53,7 +124,10 @@ export function createChatHistory(roomId: number, changed: (state: HistoryState,
       try {
         const page = await fetchHistory(roomId, { cursor, signal: abort.signal });
         if (stopped) return;
-        state = { messages: mergeChatMessages(mergeChatMessages(state.messages, page.messages), buffered), loading: false,
+        state = { messages: mergeChatMessages(
+                    state.messages,
+                    [...page.messages, ...buffered]
+                  ), loading: false,
           initialized: true, hasNext: page.hasNext, error: "" };
         buffered = []; cursor = page.nextCursor ?? undefined; emit(older);
       } catch (error) {
