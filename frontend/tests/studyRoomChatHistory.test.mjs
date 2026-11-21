@@ -75,3 +75,63 @@ test('history API uses credentials, size/cursor/signal and validates contracts',
   response = { ...page([1]), messages: [{ ...message(1), roomId: 4 }] }; await assert.rejects(getRoomChatHistory(3));
 });
 
+test('reconnect preserves older messages without UI remerge', async () => {
+  let latest;
+
+  const retained = [10, 11, 15].map(message);
+
+  const history = createChatHistory(
+    3,
+    state => { latest = state; },
+    () => assert.fail('unexpected access denial'),
+    async () => page([14, 15, 16], true),
+    retained
+  );
+
+  await history.load();
+
+  assert.deepEqual(
+    latest.messages.map(m => m.id),
+    [10, 11, 14, 15, 16]
+  );
+
+  history.receive(message(17));
+  history.receive(message(13));
+  history.receive(message(16));
+
+  assert.deepEqual(
+    latest.messages.map(m => m.id),
+    [10, 11, 13, 14, 15, 16, 17]
+  );
+
+  assert.deepEqual(
+    retained.map(m => m.id),
+    [10, 11, 15]
+  );
+
+  history.dispose();
+});
+
+test('reconnected history clears retained messages on forbidden', async () => {
+  let latest;
+  let denied = 0;
+
+  const history = createChatHistory(
+    3,
+    state => { latest = state; },
+    () => { denied++; },
+    async () => {
+      throw new ApiError(403, '', 'forbidden');
+    },
+    [message(5), message(6)]
+  );
+
+  await history.load();
+
+  assert.equal(denied, 1);
+  assert.deepEqual(latest.messages, []);
+
+  history.dispose();
+});
+
+
