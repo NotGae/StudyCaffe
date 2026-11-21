@@ -1,3 +1,4 @@
+
 package com.notgae.backend.member.service;
 
 import com.notgae.backend.auth.oauth2.userinfo.OAuth2UserInfo;
@@ -5,6 +6,8 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.MemberRole;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,12 +36,25 @@ class OAuthMemberServiceTest {
     @Mock
     OAuth2UserInfo userInfo;
 
+    @Mock
+    EntityManager entityManager;
+
+    @Mock
+    Query lockQuery;
+
     @InjectMocks
     OAuthMemberService service;
 
+    private void mockAdvisoryLock() {
+        when(entityManager.createNativeQuery(anyString()))
+                .thenReturn(lockQuery);
+
+        when(lockQuery.setParameter(eq("identity"), anyString()))
+                .thenReturn(lockQuery);
+    }
+
     @Test
     void existingProviderIdentity_reusesMember() {
-
         Member existing = Member.createOAuthMember(
                 "old@example.test",
                 "기존 사용자",
@@ -65,9 +81,7 @@ class OAuthMemberServiceTest {
                 userInfo
         );
 
-        // 기존 계정을 새로 생성하지 않는다.
         assertThat(result).isSameAs(existing);
-
         assertThat(result.getEmail())
                 .isEqualTo("new@example.test");
         assertThat(result.getName())
@@ -76,11 +90,13 @@ class OAuthMemberServiceTest {
                 .isEqualTo(MemberRole.ROLE_USER);
 
         verify(memberRepository, never()).save(any(Member.class));
+
+        // 기존 회원은 advisory lock 불필요
+        verifyNoInteractions(entityManager);
     }
 
     @Test
     void sameProviderId_inDifferentProvider_isDistinctIdentity() {
-
         when(userInfo.getProviderId())
                 .thenReturn("shared-123");
         when(userInfo.getEmail())
@@ -93,10 +109,10 @@ class OAuthMemberServiceTest {
                 "shared-123"
         )).thenReturn(Optional.empty());
 
+        mockAdvisoryLock();
+
         when(memberRepository.save(any(Member.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         Member result = service.getOrCreate(
                 OAuthProvider.NAVER,
@@ -108,7 +124,8 @@ class OAuthMemberServiceTest {
         assertThat(result.getProviderId())
                 .isEqualTo("shared-123");
 
-        verify(memberRepository)
+        // 신규 회원은 잠금 전후로 두 번 조회
+        verify(memberRepository, times(2))
                 .findByProviderAndProviderId(
                         OAuthProvider.NAVER,
                         "shared-123"
@@ -119,6 +136,112 @@ class OAuthMemberServiceTest {
                         eq(OAuthProvider.GOOGLE),
                         anyString()
                 );
+
+        verify(memberRepository).save(any(Member.class));
+        verify(lockQuery).getSingleResult();
+    }
+
+    @Test
+    void concurrentCreationAfterLock_reusesExistingMember() {
+        Member createdByOtherTransaction = Member.createOAuthMember(
+                "created@example.test",
+                "먼저 가입한 사용자",
+                null,
+                MemberRole.ROLE_USER,
+                OAuthProvider.GOOGLE,
+                "google-concurrent"
+        );
+
+        when(userInfo.getProviderId())
+                .thenReturn("google-concurrent");
+
+        // 첫 조회: 회원 없음
+        // 잠금 이후 재조회: 다른 요청이 생성한 회원 존재
+        when(memberRepository.findByProviderAndProviderId(
+                OAuthProvider.GOOGLE,
+                "google-concurrent"
+        )).thenReturn(
+                Optional.empty(),
+                Optional.of(createdByOtherTransaction)
+        );
+
+        mockAdvisoryLock();
+
+        Member result = service.getOrCreate(
+                OAuthProvider.GOOGLE,
+                userInfo
+        );
+
+        assertThat(result).isSameAs(createdByOtherTransaction);
+
+        // 중복 회원 INSERT 금지
+        verify(memberRepository, never()).save(any(Member.class));
+
+        verify(memberRepository, times(2))
+                .findByProviderAndProviderId(
+                        OAuthProvider.GOOGLE,
+                        "google-concurrent"
+                );
+
+        verify(lockQuery).getSingleResult();
+    }
+
+    @Test
+    void newMember_acquiresLockBeforeSaving() {
+        when(userInfo.getProviderId())
+                .thenReturn("new-google-user");
+        when(userInfo.getEmail())
+                .thenReturn("new@example.test");
+        when(userInfo.getName())
+                .thenReturn("신규 회원");
+
+        when(memberRepository.findByProviderAndProviderId(
+                OAuthProvider.GOOGLE,
+                "new-google-user"
+        )).thenReturn(Optional.empty());
+
+        mockAdvisoryLock();
+
+        when(memberRepository.save(any(Member.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Member result = service.getOrCreate(
+                OAuthProvider.GOOGLE,
+                userInfo
+        );
+
+        assertThat(result.getProviderId())
+                .isEqualTo("new-google-user");
+
+        var order = inOrder(
+                memberRepository,
+                entityManager,
+                lockQuery
+        );
+
+        order.verify(memberRepository)
+                .findByProviderAndProviderId(
+                        OAuthProvider.GOOGLE,
+                        "new-google-user"
+                );
+
+        order.verify(entityManager)
+                .createNativeQuery(anyString());
+
+        order.verify(lockQuery)
+                .setParameter(eq("identity"), anyString());
+
+        order.verify(lockQuery)
+                .getSingleResult();
+
+        order.verify(memberRepository)
+                .findByProviderAndProviderId(
+                        OAuthProvider.GOOGLE,
+                        "new-google-user"
+                );
+
+        order.verify(memberRepository)
+                .save(any(Member.class));
     }
 
     @ParameterizedTest
@@ -127,7 +250,6 @@ class OAuthMemberServiceTest {
     void invalidProviderId_isRejectedBeforeDatabaseAccess(
             String providerId
     ) {
-
         when(userInfo.getProviderId())
                 .thenReturn(providerId);
 
@@ -141,7 +263,6 @@ class OAuthMemberServiceTest {
                         "사용자 식별자가 유효하지 않습니다"
                 );
 
-        // 비정상 식별자로 회원 조회·생성하지 않는다.
-        verifyNoInteractions(memberRepository);
+        verifyNoInteractions(memberRepository, entityManager);
     }
 }
