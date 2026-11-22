@@ -1,3 +1,5 @@
+import { readPageMetadata } from "./pageMetadata.ts";
+import type { PaginatedResponse } from "./pageMetadata.ts";
 import { apiFetch, ApiError } from "./api.ts";
 export type StudySession = {
   id: number; roomId: number; memberId: string;
@@ -6,11 +8,13 @@ export type StudySession = {
   accumulatedSeconds: number; currentStudySeconds: number;
 };
 export type SessionPage = { content: StudySession[]; number: number; totalElements: number; totalPages: number };
-type PageResponse = { content: StudySession[]; page?: Omit<SessionPage, "content"> } & Partial<Omit<SessionPage, "content">>;
+type PageResponse = PaginatedResponse<StudySession>;
+
 export function sessionPage(response: PageResponse): SessionPage {
-  const page = response.page ?? response;
-  if (!Array.isArray(response.content) || !Number.isInteger(page.number) || !Number.isInteger(page.totalPages) || !Number.isInteger(page.totalElements)) throw new Error("공부 기록 응답 형식을 확인할 수 없습니다.");
-  return { content: response.content, number: page.number!, totalPages: page.totalPages!, totalElements: page.totalElements! };
+  return readPageMetadata(
+    response,
+    "공부 기록 응답 형식을 확인할 수 없습니다."
+  );
 }
 export const sessions = {
   active: async (signal?: AbortSignal): Promise<StudySession | null> => {

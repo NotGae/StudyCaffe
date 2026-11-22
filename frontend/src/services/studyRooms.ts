@@ -1,3 +1,5 @@
+import { readPageMetadata } from "./pageMetadata.ts";
+import type { PaginatedResponse } from "./pageMetadata.ts";
 import { apiFetch } from "./api.ts";
 // Matches Java StudyRoomResponse and the deployed Spring Page serialization.
 export type StudyRoom = {
@@ -6,13 +8,19 @@ export type StudyRoom = {
   visibility?: RoomVisibility; passwordRequired?: boolean;
 };
 export type RoomPage = { content: StudyRoom[]; totalElements: number; totalPages: number; number: number; first: boolean; last: boolean };
-type PageMetadata = Pick<RoomPage, "totalElements" | "totalPages" | "number">;
-type PageResponse = { content: StudyRoom[]; page?: PageMetadata } & Partial<PageMetadata>;
+type PageResponse = PaginatedResponse<StudyRoom>;
+
 export function normalizePage(response: PageResponse): RoomPage {
-  const metadata = response.page ?? response;
-  if (!Array.isArray(response.content) || !Number.isInteger(metadata.number) || !Number.isInteger(metadata.totalPages) || !Number.isInteger(metadata.totalElements)) throw new Error("스터디룸 페이지 응답을 확인할 수 없습니다.");
-  const { number, totalPages, totalElements } = metadata as PageMetadata;
-  return { content: response.content, number, totalPages, totalElements, first: number === 0, last: number + 1 >= totalPages };
+  const page = readPageMetadata(
+    response,
+    "스터디룸 페이지 응답을 확인할 수 없습니다."
+  );
+
+  return {
+    ...page,
+    first: page.number === 0,
+    last: page.number + 1 >= page.totalPages,
+  };
 }
 export type RoomInput = { name: string; description: string; capacity?: number };
 export type RoomVisibility = "PUBLIC" | "PRIVATE";
