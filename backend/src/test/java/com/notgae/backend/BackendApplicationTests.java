@@ -78,7 +78,12 @@ class BackendApplicationTests {
 		assertThat(persisted.id()).isEqualTo(created.getId());
 		assertThat(persisted.email()).isEqualTo("updated@example.invalid");
 		assertThat(persisted.name()).isEqualTo("Updated synthetic member");
-		assertThat(persisted.profileImage()).isNull();
+		if (provider == OAuthProvider.NAVER) {
+			assertThat(persisted.profileImage())
+					.isEqualTo("https://example.invalid/created.png");
+		} else {
+			assertThat(persisted.profileImage()).isNull();
+		}
 		assertThat(persisted.provider()).isEqualTo(provider);
 	}
 }

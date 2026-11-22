@@ -73,6 +73,7 @@ public class Member extends BaseTimeEntity {
             MemberRole.ROLE_USER, provider, providerId);
   }
 
+
   public void updateOAuthProfile(String email, String name, String profileImage) {
     this.email = email;
     this.name = name;

@@ -1,6 +1,7 @@
 
 package com.notgae.backend.member.service;
 
+import com.notgae.backend.auth.oauth2.userinfo.NaverOAuth2UserInfo;
 import com.notgae.backend.auth.oauth2.userinfo.OAuth2UserInfo;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.MemberRole;
@@ -21,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -265,4 +267,81 @@ class OAuthMemberServiceTest {
 
         verifyNoInteractions(memberRepository, entityManager);
     }
+
+    @Test
+    void existingNaverMember_missingProfileFields_preservesExistingValues() {
+        Member existing = Member.createOAuthMember(
+                "saved@example.test",
+                "기존 네이버 사용자",
+                "https://example.test/old.png",
+                MemberRole.ROLE_USER,
+                OAuthProvider.NAVER,
+                "naver-123"
+        );
+
+        OAuth2UserInfo naverInfo = new NaverOAuth2UserInfo(
+                Map.of("response", Map.of(
+                        "id", "naver-123"
+                ))
+        );
+
+        when(memberRepository.findByProviderAndProviderId(
+                OAuthProvider.NAVER,
+                "naver-123"
+        )).thenReturn(Optional.of(existing));
+
+        Member result = service.getOrCreate(
+                OAuthProvider.NAVER,
+                naverInfo
+        );
+
+        assertThat(result).isSameAs(existing);
+        assertThat(result.getEmail()).isEqualTo("saved@example.test");
+        assertThat(result.getName()).isEqualTo("기존 네이버 사용자");
+        assertThat(result.getProfileImage())
+                .isEqualTo("https://example.test/old.png");
+
+        verify(memberRepository, never()).save(any(Member.class));
+        verifyNoInteractions(entityManager);
+    }
+
+    @Test
+    void existingNaverMember_partialProfile_updatesOnlyValidFields() {
+        Member existing = Member.createOAuthMember(
+                "old@example.test",
+                "기존 이름",
+                "https://example.test/old.png",
+                MemberRole.ROLE_USER,
+                OAuthProvider.NAVER,
+                "naver-456"
+        );
+
+        OAuth2UserInfo naverInfo = new NaverOAuth2UserInfo(
+                Map.of("response", Map.of(
+                        "id", "naver-456",
+                        "email", "new@example.test",
+                        "name", "   ",
+                        "profile_image", ""
+                ))
+        );
+
+        when(memberRepository.findByProviderAndProviderId(
+                OAuthProvider.NAVER,
+                "naver-456"
+        )).thenReturn(Optional.of(existing));
+
+        Member result = service.getOrCreate(
+                OAuthProvider.NAVER,
+                naverInfo
+        );
+
+        assertThat(result.getEmail()).isEqualTo("new@example.test");
+        assertThat(result.getName()).isEqualTo("기존 이름");
+        assertThat(result.getProfileImage())
+                .isEqualTo("https://example.test/old.png");
+
+        verify(memberRepository, never()).save(any(Member.class));
+        verifyNoInteractions(entityManager);
+    }
+
 }
