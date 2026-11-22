@@ -1,7 +1,6 @@
 package com.notgae.backend.studyroom.service;
 
 import com.notgae.backend.studyroom.domain.StudyRoom;
-import com.notgae.backend.studyroom.domain.StudyRoomVisibility;
 import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
 import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
 
@@ -25,22 +24,6 @@ public class StudyRoomVideoRequestLimiter {
 
     private final StudyRoomPlaylistItemRepository playlistRepository;
     private final JdbcTemplate jdbcTemplate;
-
-    // ========================================
-    // 1. 영상 길이 검증
-    // 외부 YouTube API 호출 직후 사용 가능
-    // ========================================
-
-    public void validateDuration(
-            StudyRoomVisibility visibility,
-            ValidatedYoutubeVideo video
-    ) {
-        Objects.requireNonNull(video);
-
-        StudyRoomVideoRequestPolicy
-                .from(visibility)
-                .validateDuration(video.durationMs());
-    }
 
     // ========================================
     // 2. 최종 신청 제한 검증
