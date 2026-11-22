@@ -60,17 +60,39 @@ public class OAuthMemberService {
                 });
     }
 
+
     private Member updateProfile(
             Member member,
             OAuth2UserInfo userInfo
     ) {
-        member.updateOAuthProfile(
-                userInfo.getEmail(),
-                userInfo.getName(),
-                userInfo.getProfileImage()
-        );
+        if (member.getProvider() == OAuthProvider.NAVER) {
+            // Naver 선택 정보가 누락되면 기존 프로필 보존
+            member.updateOAuthProfile(
+                    preserveIfMissing(userInfo.getEmail(), member.getEmail()),
+                    preserveIfMissing(userInfo.getName(), member.getName()),
+                    preserveIfMissing(
+                            userInfo.getProfileImage(),
+                            member.getProfileImage()
+                    )
+            );
+        } else {
+            // Google은 기존 갱신 정책 유지
+            member.updateOAuthProfile(
+                    userInfo.getEmail(),
+                    userInfo.getName(),
+                    userInfo.getProfileImage()
+            );
+        }
+
         return member;
     }
+
+    private String preserveIfMissing(String incoming, String existing) {
+        return incoming == null || incoming.isBlank()
+                ? existing
+                : incoming;
+    }
+
 
     private void lockIdentity(
             OAuthProvider provider,
