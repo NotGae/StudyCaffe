@@ -1,6 +1,16 @@
 package com.notgae.backend.member.service;
 
 import com.notgae.backend.auth.oauth2.userinfo.OAuth2UserInfo;
+import com.notgae.backend.auth.oauth2.userinfo.NaverOAuth2UserInfo;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 
@@ -36,6 +46,7 @@ import static org.assertj.core.api.Assertions.*;
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
                 "spring.jpa.hibernate.ddl-auto=validate",
+                "spring.jpa.properties.hibernate.session_factory.statement_inspector=com.notgae.backend.member.service.OAuthMemberConcurrencyIntegrationTest$InsertInspector",
                 "spring.flyway.enabled=true",
                 "spring.security.oauth2.client.registration.google.client-id=test",
                 "spring.security.oauth2.client.registration.google.client-secret=test",
@@ -192,4 +203,91 @@ class OAuthMemberConcurrencyIntegrationTest {
             }
         }
     }
+    public static class InsertInspector implements StatementInspector {
+        static final AtomicInteger memberInserts = new AtomicInteger();
+
+        @Override
+        public String inspect(String sql) {
+            if (sql.toLowerCase(java.util.Locale.ROOT).contains("insert into members")) {
+                memberInserts.incrementAndGet();
+            }
+            return sql;
+        }
+    }
+
+    static Stream<Arguments> missingProfiles() {
+        return Stream.of(
+                Arguments.of(null, null),
+                Arguments.of(null, "Valid name"),
+                Arguments.of("", "Valid name"),
+                Arguments.of(" \t", "Valid name"),
+                Arguments.of("valid@example.test", null),
+                Arguments.of("valid@example.test", ""),
+                Arguments.of("valid@example.test", " \t")
+        );
+    }
+
+    private OAuth2UserInfo naverInfo(String id, String email, String name, String image) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("id", id);
+        response.put("email", email);
+        response.put("name", name);
+        response.put("profile_image", image);
+        return new NaverOAuth2UserInfo(Map.of("response", response));
+    }
+
+    @ParameterizedTest
+    @MethodSource("missingProfiles")
+    void newNaverMember_missingRequiredProfile_rejectsWithoutInsert(String email, String name) {
+        String id = "missing-" + UUID.randomUUID();
+        InsertInspector.memberInserts.set(0);
+
+        assertThatThrownBy(() -> oauthMemberService.getOrCreate(
+                OAuthProvider.NAVER, naverInfo(id, email, name, null)))
+                .isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+                        error -> assertThat(error.getError().getErrorCode()).isEqualTo("invalid_user_info"));
+
+        assertThat(InsertInspector.memberInserts.get()).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM members WHERE provider = 'NAVER' AND provider_id = ?",
+                Long.class, id)).isZero();
+    }
+
+    @ParameterizedTest
+    @MethodSource("missingProfiles")
+    void existingNaverMember_missingRequiredProfile_preservesStoredValues(String email, String name) {
+        String id = "existing-" + UUID.randomUUID();
+        Member original = oauthMemberService.getOrCreate(OAuthProvider.NAVER,
+                naverInfo(id, "saved@example.test", "Saved name", "https://example.test/avatar.png"));
+        InsertInspector.memberInserts.set(0);
+
+        Member result = oauthMemberService.getOrCreate(OAuthProvider.NAVER,
+                naverInfo(id, email, name, null));
+
+        assertThat(result.getId()).isEqualTo(original.getId());
+        assertThat(result.getEmail()).isEqualTo(email == null || email.isBlank() ? "saved@example.test" : email);
+        assertThat(result.getName()).isEqualTo(name == null || name.isBlank() ? "Saved name" : name);
+        assertThat(result.getProfileImage()).isEqualTo("https://example.test/avatar.png");
+        assertThat(InsertInspector.memberInserts.get()).isZero();
+        Map<String, Object> stored = jdbcTemplate.queryForMap(
+                "SELECT email, name, profile_image FROM members WHERE id = ?", original.getId());
+        assertThat(stored.get("email")).isEqualTo(result.getEmail());
+        assertThat(stored.get("name")).isEqualTo(result.getName());
+        assertThat(stored.get("profile_image")).isEqualTo(result.getProfileImage());
+    }
+
+    @Test
+    void newNaverMember_validRequiredProfile_allowsMissingImage() {
+        String id = "valid-" + UUID.randomUUID();
+        InsertInspector.memberInserts.set(0);
+        Member member = oauthMemberService.getOrCreate(OAuthProvider.NAVER,
+                naverInfo(id, "valid@example.test", "Valid name", null));
+        assertThat(member.getId()).isNotNull();
+        assertThat(member.getProfileImage()).isNull();
+        assertThat(InsertInspector.memberInserts.get()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM members WHERE provider = 'NAVER' AND provider_id = ?",
+                Long.class, id)).isEqualTo(1L);
+    }
+
 }

@@ -344,4 +344,28 @@ class OAuthMemberServiceTest {
         verifyNoInteractions(entityManager);
     }
 
+    @Test
+    void naverMemberFoundAfterLock_missingProfile_preservesExistingValues() {
+        Member existing = Member.createOAuthMember(
+                "saved@example.test", "Saved name", "https://example.test/avatar.png",
+                OAuthProvider.NAVER, "naver-concurrent");
+        OAuth2UserInfo info = new NaverOAuth2UserInfo(
+                Map.of("response", Map.of("id", "naver-concurrent")));
+        when(memberRepository.findByProviderAndProviderId(OAuthProvider.NAVER, "naver-concurrent"))
+                .thenReturn(Optional.empty(), Optional.of(existing));
+        mockAdvisoryLock();
+
+        Member result = service.getOrCreate(OAuthProvider.NAVER, info);
+
+        assertThat(result).isSameAs(existing);
+        assertThat(result.getEmail()).isEqualTo("saved@example.test");
+        assertThat(result.getName()).isEqualTo("Saved name");
+        assertThat(result.getProfileImage()).isEqualTo("https://example.test/avatar.png");
+        verify(memberRepository, never()).save(any(Member.class));
+        var order = inOrder(memberRepository, lockQuery);
+        order.verify(memberRepository).findByProviderAndProviderId(OAuthProvider.NAVER, "naver-concurrent");
+        order.verify(lockQuery).getSingleResult();
+        order.verify(memberRepository).findByProviderAndProviderId(OAuthProvider.NAVER, "naver-concurrent");
+    }
+
 }
