@@ -28,6 +28,14 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
   const [capabilities, setCapabilities] = useState<RoomCapabilities | null>(null);
   const [capError, setCapError] = useState("");
   const [capAttempt, setCapAttempt] = useState(0);
+  const [capPending, setCapPending] = useState(true);
+  const capInFlight = useRef(true);
+  function retryCapabilities() {
+    if (capInFlight.current) return;
+    capInFlight.current = true;
+    setCapPending(true);
+    setCapAttempt(n => n + 1);
+  }
   const [history, setHistory] = useState<HistoryState>({ messages: [], loading: false, initialized: false, hasNext: false, error: "" });
   const { messages } = history;
   const [presence, setPresence] = useState<PresenceState>({ snapshot: null, loading: false, error: "" });
@@ -59,6 +67,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
 
     useEffect(() => {
       const abort = new AbortController();
+      capInFlight.current = true;
 
       void detectRoomCapabilities(roomId, abort.signal)
         .then(result => {
@@ -85,6 +94,11 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
           if (accessDenied) {
             void revalidate();
           }
+        })
+        .finally(() => {
+          if (abort.signal.aborted) return;
+          capInFlight.current = false;
+          setCapPending(false);
         });
 
       return () => abort.abort();
@@ -225,7 +239,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       <RoomPlaylist key={`${attempt}:${status}`} roomId={roomId} memberId={memberId} ownerId={ownerId} state={playlist} autoPlayback={autoPlayback} playback={playback} connected={status === "connected"} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlaylist(); void connection.current?.refreshPlayback(); void connection.current?.refreshAutoPlayback(); }}/>
     </div><section className="chat-panel" id="room-chat-panel" aria-label="스터디룸 채팅" hidden={!showChat}>
       <div className="chat-heading"><h2>채팅</h2><span role="status" className={`connection-status connection-${status}`}>{{ connecting: "연결 중", connected: "● 연결됨", disconnected: "연결 끊김", error: "연결 오류" }[status]}</span></div>
-      {capError && <p role="alert" className="small text-danger">{capError}<button className="btn btn-sm btn-outline-secondary" onClick={() => setCapAttempt(n => n + 1)}>다시 확인</button></p>}
+      {capError && <p role="alert" className="small text-danger">{capError}<button className="btn btn-sm btn-outline-secondary" disabled={capPending} onClick={retryCapabilities}>{capPending ? "확인 중…" : "다시 확인"}</button></p>}
       {history.loading && <p role="status" className="chat-help">기록 불러오는 중…</p>}
       {history.error && <p role="alert" className="small text-danger">{history.error}</p>}
       {capabilities?.history && status === "connected" && !history.loading && (history.error || history.hasNext) && <button className="btn btn-sm btn-outline-secondary" onClick={() => void historyConnection.current?.load()}>{history.error ? "기록 다시 불러오기" : "이전 메시지 더 보기"}</button>}
