@@ -7,6 +7,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -67,6 +74,28 @@ class OAuthMemberConcurrencyIntegrationTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
+        @Bean
+        static org.springframework.beans.factory.config.BeanPostProcessor observeMemberLookups() {
+            return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (!beanName.equals("memberRepository")) return bean;
+                    org.springframework.aop.framework.ProxyFactory proxy = new org.springframework.aop.framework.ProxyFactory(bean);
+                    proxy.addAdvice((org.aopalliance.intercept.MethodInterceptor) invocation -> {
+                        Object result = invocation.proceed();
+                        var observer = lookupObserver.get();
+                        if (observer != null && invocation.getMethod().getName().equals("findByProviderAndProviderId")) {
+                            @SuppressWarnings("unchecked")
+                            Optional<Member> found = (Optional<Member>) result;
+                            observer.accept(found);
+                        }
+                        return result;
+                    });
+                    return proxy.getProxy();
+                }
+            };
+        }
+
 
         @Bean
         @Primary
@@ -82,6 +111,14 @@ class OAuthMemberConcurrencyIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    private static final ThreadLocal<java.util.function.Consumer<Optional<Member>>> lookupObserver = new ThreadLocal<>();
+
+    @Autowired
+    jakarta.persistence.EntityManager entityManager;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     private OAuth2UserInfo userInfo(String providerId) {
         return new OAuth2UserInfo() {
@@ -288,6 +325,143 @@ class OAuthMemberConcurrencyIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM members WHERE provider = 'NAVER' AND provider_id = ?",
                 Long.class, id)).isEqualTo(1L);
+    }
+
+    static Stream<Arguments> forcedRaceCases() {
+        return Stream.of(
+                Arguments.of(OAuthProvider.GOOGLE, false),
+                Arguments.of(OAuthProvider.GOOGLE, true),
+                Arguments.of(OAuthProvider.NAVER, false),
+                Arguments.of(OAuthProvider.NAVER, true)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("forcedRaceCases")
+    void forcedInitialMiss_waitsForAdvisoryLockAndRecoversAfterCompletion(
+            OAuthProvider provider, boolean rollbackFirst) throws Exception {
+        String id = "forced-" + UUID.randomUUID();
+        CountDownLatch bothMissed = new CountDownLatch(2);
+        CountDownLatch holderReady = new CountDownLatch(1);
+        CountDownLatch releaseHolder = new CountDownLatch(1);
+        Set<Long> initialReaders = ConcurrentHashMap.newKeySet();
+        Set<Integer> databasePids = ConcurrentHashMap.newKeySet();
+        AtomicBoolean holderChosen = new AtomicBoolean();
+        AtomicInteger postLockReads = new AtomicInteger();
+        InsertInspector.memberInserts.set(0);
+
+        // Keep the real repository query. Only pause AFTER both actual initial SELECTs miss.
+        java.util.function.Consumer<Optional<Member>> afterLookup = found -> {
+            if (initialReaders.add(Thread.currentThread().threadId())) {
+                assertThat(found).isEmpty();
+                assertThat(jdbcTemplate.queryForObject("SHOW transaction_isolation", String.class))
+                        .isEqualTo("read committed");
+                databasePids.add(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                bothMissed.countDown();
+                try {
+                    assertThat(bothMissed.await(20, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(error);
+                }
+            } else {
+                postLockReads.incrementAndGet();
+            }
+        };
+
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            java.util.concurrent.Callable<Member> login = () -> {
+                lookupObserver.set(afterLookup);
+                try {
+                    return transaction.execute(status -> {
+                Member result = oauthMemberService.getOrCreate(provider, userInfo(id));
+                if (holderChosen.compareAndSet(false, true)) {
+                    // Exercise rollback of a real INSERT as well as transaction-lock release.
+                    entityManager.flush();
+                    holderReady.countDown();
+                    try {
+                        if (!releaseHolder.await(30, TimeUnit.SECONDS)) {
+                            throw new AssertionError("Timed out waiting to complete lock holder");
+                        }
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(error);
+                    }
+                    if (rollbackFirst) {
+                        status.setRollbackOnly();
+                    }
+                }
+                return result;
+                    });
+                } finally {
+                    lookupObserver.remove();
+                }
+            };
+            Future<Member> first = executor.submit(login);
+            Future<Member> second = executor.submit(login);
+            boolean ready = holderReady.await(25, TimeUnit.SECONDS);
+            if (!ready) {
+                if (first.isDone()) first.get();
+                if (second.isDone()) second.get();
+            }
+            assertThat(ready).isTrue();
+            assertThat(initialReaders).hasSize(2);
+            assertThat(databasePids).hasSize(2);
+
+            // Observe a real ungranted PostgreSQL lock; timing alone is not evidence of waiting.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            Long waiters;
+            do {
+                waiters = jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND pid IN (?, ?)",
+                        Long.class, databasePids.toArray()[0], databasePids.toArray()[1]);
+                if (waiters == 1L) break;
+                Thread.sleep(25);
+            } while (System.nanoTime() < deadline);
+            assertThat(waiters).isEqualTo(1L);
+            assertThat(first.isDone()).isFalse();
+            assertThat(second.isDone()).isFalse();
+
+            // A different id, or the same id at another provider, must not wait on this lock.
+            Member otherId = executor.submit(() -> oauthMemberService.getOrCreate(
+                    provider, userInfo(id + "-other"))).get(10, TimeUnit.SECONDS);
+            OAuthProvider otherProvider = provider == OAuthProvider.GOOGLE ? OAuthProvider.NAVER : OAuthProvider.GOOGLE;
+            Member otherProviderMember = executor.submit(() -> oauthMemberService.getOrCreate(
+                    otherProvider, userInfo(id))).get(10, TimeUnit.SECONDS);
+            assertThat(otherId.getId()).isNotNull();
+            assertThat(otherProviderMember.getId()).isNotNull();
+
+            releaseHolder.countDown();
+            Member a = first.get(20, TimeUnit.SECONDS);
+            Member b = second.get(20, TimeUnit.SECONDS);
+            assertThat(a.getId()).isNotNull();
+            assertThat(b.getId()).isNotNull();
+            if (rollbackFirst) {
+                assertThat(a.getId()).isNotEqualTo(b.getId());
+            } else {
+                assertThat(a.getId()).isEqualTo(b.getId());
+            }
+            assertThat(postLockReads.get()).isEqualTo(2);
+            // Includes two independent identity INSERTs made while the holder was paused.
+            assertThat(InsertInspector.memberInserts.get()).isEqualTo(rollbackFirst ? 4 : 3);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM members WHERE provider = ? AND provider_id = ?",
+                    Long.class, provider.name(), id)).isEqualTo(1L);
+            UUID storedId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM members WHERE provider = ? AND provider_id = ?",
+                    UUID.class, provider.name(), id);
+            assertThat(storedId).isIn(a.getId(), b.getId());
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid IN (?, ?)",
+                    Long.class, databasePids.toArray()[0], databasePids.toArray()[1])).isZero();
+        } finally {
+            releaseHolder.countDown();
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(20, TimeUnit.SECONDS)).isTrue();
+        }
     }
 
 }
