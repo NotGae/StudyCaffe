@@ -12,18 +12,22 @@ export type RoomCapabilities = {
 
 // 확인된 미지원 엔드포인트만 캐시한다.
 // 500과 네트워크 장애는 캐시하지 않는다.
+// 방별 판정만 재사용하고, 오래 열린 탭의 캐시 증가를 제한한다.
 const missing = new Set<string>();
+const maxMissingEntries = 150;
 
 export async function detectRoomCapabilities(
   roomId: number,
   signal: AbortSignal
 ): Promise<RoomCapabilities> {
+  signal.throwIfAborted();
 
   async function check(
     key: string,
     read: () => Promise<unknown>
   ): Promise<boolean> {
-    if (missing.has(key)) return false;
+    const cacheKey = `${roomId}:${key}`;
+    if (missing.has(cacheKey)) return false;
 
     try {
       await read();
@@ -39,7 +43,11 @@ export async function detectRoomCapabilities(
 
         // 기존 미지원 정책은 유지한다.
         if ([404, 501].includes(error.status)) {
-          missing.add(key);
+          missing.add(cacheKey);
+          if (missing.size > maxMissingEntries) {
+            const oldest = missing.values().next().value;
+            if (oldest !== undefined) missing.delete(oldest);
+          }
           return false;
         }
       }
