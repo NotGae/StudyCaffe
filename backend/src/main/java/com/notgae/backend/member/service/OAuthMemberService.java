@@ -45,8 +45,17 @@ public class OAuthMemberService {
                     return memberRepository
                             .findByProviderAndProviderId(provider, providerId)
                             .map(member -> updateProfile(member, userInfo))
-                            .orElseGet(() ->
-                                    memberRepository.save(
+                            .orElseGet(() -> {
+                                // 기존 회원과 잠금 대기 중 생성된 회원은 검증 대상이 아니다.
+                                if (provider == OAuthProvider.NAVER
+                                        && (userInfo.getEmail() == null || userInfo.getEmail().isBlank()
+                                        || userInfo.getName() == null || userInfo.getName().isBlank())) {
+                                    throw new OAuth2AuthenticationException(
+                                            new OAuth2Error("invalid_user_info"),
+                                            "Naver 신규 가입에 필요한 이메일 또는 이름이 없습니다."
+                                    );
+                                }
+                                return memberRepository.save(
                                             Member.createOAuthMember(
                                                     userInfo.getEmail(),
                                                     userInfo.getName(),
@@ -55,8 +64,8 @@ public class OAuthMemberService {
                                                     provider,
                                                     providerId
                                             )
-                                    )
-                            );
+                                    );
+                            });
                 });
     }
 
