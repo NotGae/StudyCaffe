@@ -31,27 +31,39 @@ test('REST uses session credentials and abort signal, errors do not mean IDLE', 
   for (const code of [401, 403, 404, 500]) { status = code; await assert.rejects(getRoomStudyStatus(3), e => e.status === code); }
 });
 
-test('buffers initial events and merges per member; subsequent events only replace that member', async () => {
+test('coalesces events during in-flight GET into single-flight trailing snapshot refresh', async () => {
   let resolve, latest, calls = 0;
-  const controller = createRoomStudyStatus(3, s => { latest = s; }, () => assert.fail(), () => { calls++; return new Promise(r => { resolve = r; }); }, () => 1000);
+  let serverSnapshot = snapshot([member(), member('IDLE', 'b')]);
+  const controller = createRoomStudyStatus(3, s => { latest = s; }, () => assert.fail(), () => {
+    calls++;
+    if (calls === 1) return new Promise(r => { resolve = r; });
+    return Promise.resolve(serverSnapshot);
+  }, () => 1000);
   controller.receive(JSON.stringify(event('STUDYING')));
   controller.start(); controller.start(); await controller.refresh(); assert.equal(calls, 1);
+  // Event arriving during initial GET queues one trailing refresh instead of overwriting snapshot
+  serverSnapshot = snapshot([member('PAUSED'), member('IDLE', 'b')]);
   controller.receive(JSON.stringify(event('PAUSED')));
   resolve(snapshot([member(), member('IDLE', 'b')])); await flush();
+  assert.equal(calls, 2);
   assert.equal(latest.members.get('a').member.status, 'PAUSED'); assert.equal(latest.members.get('b').member.status, 'IDLE');
-  controller.receive(JSON.stringify(event('STUDYING'))); assert.equal(latest.members.get('a').member.status, 'STUDYING');
-  controller.receive(JSON.stringify(event('IDLE'))); assert.equal(latest.members.get('a').member.sessionId, null);
+  serverSnapshot = snapshot([member('STUDYING'), member('IDLE', 'b')]);
+  controller.receive(JSON.stringify(event('STUDYING'))); await flush();
+  assert.equal(latest.members.get('a').member.status, 'STUDYING');
+  serverSnapshot = snapshot([member('IDLE'), member('IDLE', 'b')]);
+  controller.receive(JSON.stringify(event('IDLE'))); await flush();
+  assert.equal(latest.members.get('a').member.sessionId, null);
   assert.equal(latest.members.size, 2);
-  const reload = controller.refresh(); controller.receive(JSON.stringify(event('PAUSED', 'b')));
-  resolve(snapshot([member('IDLE', 'b')])); await reload;
+  serverSnapshot = snapshot([member('PAUSED', 'b')]);
+  await controller.refresh(true);
   assert.equal(latest.members.has('a'), false); assert.equal(latest.members.get('b').member.status, 'PAUSED');
   controller.dispose();
 });
 
-test('failed initial fetch retries without losing events; permission errors stop and clear state', async () => {
+test('failed initial fetch retries cleanly; permission errors stop and clear state', async () => {
   let latest, calls = 0, denied = 0;
   const controller = createRoomStudyStatus(3, s => { latest = s; }, () => denied++, async () => {
-    calls++; if (calls === 1) throw new Error('network'); if (calls === 2) return snapshot(); throw new ApiError(403, '', 'denied');
+    calls++; if (calls === 1) throw new Error('network'); if (calls === 2) return snapshot([member('PAUSED')]); throw new ApiError(403, '', 'denied');
   });
   controller.start(); controller.receive(JSON.stringify(event('PAUSED'))); await flush();
   assert.equal(latest.initialized, false); assert.ok(latest.error);
@@ -80,8 +92,9 @@ test('server time plus monotonic elapsed catches up without client clock skew; p
 
 test('all topics subscribe on one socket before REST; study status never sends and cleans up', async t => {
   const order = [], removed = [], sent = [], callbacks = new Map(); let latest;
+  let currentStatus = 'STUDYING';
   t.mock.method(globalThis, 'fetch', async url => {
-    order.push(url); return new Response(JSON.stringify(url.endsWith('/presence') ? { roomId: 3, version: 1, onlineCount: 1, onlineMemberIds: ['a'] } : snapshot()), { headers: { 'content-type': 'application/json' } });
+    order.push(url); return new Response(JSON.stringify(url.endsWith('/presence') ? { roomId: 3, version: 1, onlineCount: 1, onlineMemberIds: ['a'] } : snapshot([member(currentStatus)])), { headers: { 'content-type': 'application/json' } });
   });
   const client = {
     connected: false, configure(config) { this.config = config; }, activate() { this.connected = true; this.config.onConnect(); },
@@ -93,8 +106,11 @@ test('all topics subscribe on one socket before REST; study status never sends a
   await flush();
   assert.deepEqual(order.slice(0, 3), ['/topic/rooms/3/presence', '/topic/rooms/3/study-status', '/topic/rooms/3/chat']);
   assert.ok(order.includes('/api/study-rooms/3/study-status'));
+  currentStatus = 'PAUSED';
   callbacks.get('/topic/rooms/3/study-status')({ body: JSON.stringify(event('PAUSED')) });
+  await flush();
   assert.equal(latest.members.get('a').member.status, 'PAUSED');
+  currentStatus = 'STUDYING';
   await chat.refreshStudyStatus(); assert.equal(latest.members.get('a').member.status, 'STUDYING');
   await chat.disconnect(); assert.equal(removed.length, 3); assert.equal(sent.length, 0);
   callbacks.get('/topic/rooms/3/study-status')({ body: JSON.stringify(event('STUDYING')) }); assert.equal(latest.members.size, 0);
@@ -108,6 +124,7 @@ test('failed refresh cannot replay old buffered events over a later successful s
   controller.start(); await flush();
   const pending = controller.refresh(); controller.receive(JSON.stringify(event('STUDYING')));
   reject(new Error('offline')); await pending;
-  assert.equal(latest.members.get('a').member.status, 'STUDYING');
+  assert.equal(latest.members.get('a').member.status, 'IDLE');
+  assert.ok(latest.error);
   await controller.refresh(); assert.equal(latest.members.get('a').member.status, 'IDLE'); controller.dispose();
 });
