@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createStudySessionSync } from "./studySessionSync";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../services/api";
 import { fetchStudyStatistics, formatStudyDuration } from "../../services/studyStatistics";
@@ -12,17 +13,19 @@ export function StudyStatistics({ revision, studying }: { revision: number; stud
     <h2 id="statistics-title" className="h4">공부 시간 통계</h2>
     <p className="small text-body-secondary">모든 스터디룸의 공부 시간을 한국 시간(Asia/Seoul) 기준으로 합산합니다.</p>
     <div className="btn-group mb-3" role="group" aria-label="통계 기간">{ranges.map(item => <button key={item.value} type="button" className={`btn ${range === item.value ? "btn-primary" : "btn-outline-primary"}`} aria-pressed={range === item.value} onClick={() => setRange(item.value)}>{item.label}</button>)}</div>
-    <StatisticsResult key={`${range}:${revision}`} range={range} studying={studying} />
+    <StatisticsResult key={range} revision={revision} range={range} studying={studying} />
     <p className="small text-body-secondary mt-3">구간 기록 기능 도입 전의 공부는 통계에 포함되지 않을 수 있습니다. 기존 완료 기록은 아래에서 확인할 수 있습니다.</p>
   </section>;
 }
-function StatisticsResult({ range, studying }: { range: StudyRange; studying: boolean }) {
+function StatisticsResult({ range, studying, revision }: { range: StudyRange; studying: boolean; revision: number }) {
   const [data, setData] = useState<StudySessionStatisticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expired, setExpired] = useState(false);
   const [updatedAt, setUpdatedAt] = useState("");
   const request = useRef<AbortController | null>(null);
+  const syncHandler = useRef<ReturnType<typeof createStudySessionSync> | null>(null);
+  const previousRevision = useRef(revision);
   const refresh = useCallback(async () => {
     request.current?.abort();
     const controller = new AbortController();
@@ -42,28 +45,35 @@ function StatisticsResult({ range, studying }: { range: StudyRange; studying: bo
   const cancel = useCallback(() => request.current?.abort(), []);
   useEffect(() => {
     let alive = true;
-    const sync = () => { if (document.visibilityState === "visible") void refresh(); };
-    void Promise.resolve().then(() => { if (alive) void refresh(); });
+    const handler = createStudySessionSync(() => document.visibilityState === "visible", refresh, () => {});
+    syncHandler.current = handler;
+    const sync = handler.sync;
+    void Promise.resolve().then(() => { if (alive) sync(); });
     window.addEventListener("focus", sync);
     window.addEventListener("pageshow", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
-      alive = false; cancel();
+      alive = false; handler.dispose(); syncHandler.current = null; cancel();
       window.removeEventListener("focus", sync); window.removeEventListener("pageshow", sync);
       document.removeEventListener("visibilitychange", sync);
     };
   }, [refresh, cancel]);
   useEffect(() => {
+    if (previousRevision.current === revision) return;
+    previousRevision.current = revision;
+    syncHandler.current?.externalChanged();
+  }, [revision]);
+  useEffect(() => {
     if (!studying || expired) return;
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible") syncHandler.current?.sync();
     }, 60000);
     return () => window.clearInterval(interval);
   }, [studying, expired, refresh]);
   return <div className="card"><div className="card-body p-3 p-sm-4">
     <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
       <span className="small text-body-secondary">{updatedAt ? `${updatedAt} 기준 · 한국 시간` : "서버 통계 조회"}</span>
-      <button className="btn btn-sm btn-outline-secondary" disabled={loading} onClick={() => void refresh()}>통계 새로고침</button>
+      <button className="btn btn-sm btn-outline-secondary" disabled={loading} onClick={() => syncHandler.current?.sync()}>통계 새로고침</button>
     </div>
     {loading && <p role="status">통계 불러오는 중…</p>}
     {error && <div className="alert alert-warning" role="alert">{error} {expired ? <Link to="/login?reason=session-expired">다시 로그인</Link> : <span>새로고침으로 다시 시도해 주세요.{data && " 아래는 마지막으로 조회한 값입니다."}</span>}</div>}
