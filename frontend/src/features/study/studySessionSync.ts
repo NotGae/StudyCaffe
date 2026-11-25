@@ -1,51 +1,63 @@
-
 export function createStudySessionSync(
   canSync: () => boolean,
-  refresh: () => void,
+  refresh: () => void | Promise<void>,
   invalidateRecords: () => void
 ) {
   let pendingExternalChange = false;
+  let pendingRefresh = false;
+  let inFlight = false;
   let queued = false;
   let disposed = false;
 
-  const sync = () => {
-    if (disposed || !canSync()) return;
-
+  const drain = () => {
+    if (disposed || inFlight || !canSync() || !pendingRefresh) return;
+    pendingRefresh = false;
     if (pendingExternalChange) {
       pendingExternalChange = false;
       invalidateRecords();
     }
-
-    refresh();
+    // Notifications arriving during this read belong to the next read.
+    inFlight = true;
+    const complete = () => {
+      inFlight = false;
+      drain();
+    };
+    try {
+      const result = refresh();
+      if (result) void result.then(complete, complete);
+      else complete();
+    } catch (error) {
+      inFlight = false;
+      throw error;
+    }
   };
 
+  const sync = () => {
+    if (disposed || !canSync()) return;
+    pendingRefresh = true;
+    drain();
+  };
   const externalChanged = () => {
     if (disposed) return;
-
+    // Preserve changes even while hidden or a mutation holds the lock.
     pendingExternalChange = true;
-
-    // 같은 이벤트 루프에서 들어온 중복 알림을 묶는다.
+    pendingRefresh = true;
     if (queued) return;
     queued = true;
-
     queueMicrotask(() => {
       queued = false;
-      if (pendingExternalChange) sync();
+      drain();
     });
   };
 
   return {
     sync,
     externalChanged,
-
-    // 변경 요청 중 도착한 알림도 버리지 않는다.
-    afterMutation() {
-      if (pendingExternalChange) sync();
-    },
-
+    afterMutation: drain,
     dispose() {
       disposed = true;
       pendingExternalChange = false;
+      pendingRefresh = false;
     },
   };
 }

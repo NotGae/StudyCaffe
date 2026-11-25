@@ -3,6 +3,8 @@ package com.notgae.backend.realtime.presence.service;
 import com.notgae.backend.realtime.event.StudyRoomOwnerConnectionChangedEvent;
 import com.notgae.backend.studyroom.service.StudyRoomOwnerOfflineTxService;
 
+import jakarta.annotation.PreDestroy;
+
 import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -17,8 +19,8 @@ import java.time.Duration;
 import java.time.Instant;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ScheduledFuture;
 
 @Slf4j
@@ -38,9 +40,10 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
     private final Duration gracePeriod;
     private final Duration retryDelay;
 
-    // roomId -> 예약된 유예 작업
+    // roomId -> 예약/미예약 유예 작업
     // 접근은 Coordinator의 synchronized 블록 안에서만 수행
     private final Map<Long, Pending> pending = new HashMap<>();
+    private boolean shuttingDown = false;
 
     public StudyRoomOwnerOfflineGraceCoordinator(
             StudyRoomOwnerConnectionRegistry registry,
@@ -80,6 +83,9 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
     public synchronized void onOwnerConnectionChanged(
             StudyRoomOwnerConnectionChangedEvent event
     ) {
+        if (shuttingDown) {
+            return;
+        }
 
         if (event.online()) {
             cancelPending(event);
@@ -96,12 +102,12 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
 
         // 같은 세대 또는 더 최신 세대 예약이 존재
         if (existing != null
-                && existing.generation() >= event.generation()) {
+                && existing.event().generation() >= event.generation()) {
             return;
         }
 
         if (existing != null) {
-            existing.future().cancel(false);
+            cancelFuture(existing);
             pending.remove(event.roomId());
         }
 
@@ -124,18 +130,18 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
 
         // 늦게 들어온 예전 ONLINE 이벤트가
         // 새로운 OFFLINE 예약을 취소하면 안 됨
-        if (event.generation() < existing.generation()) {
+        if (event.generation() < existing.event().generation()) {
             return;
         }
 
         pending.remove(event.roomId());
 
-        existing.future().cancel(false);
+        cancelFuture(existing);
 
         log.debug(
                 "Owner offline grace cancelled: roomId={}, generation={}",
                 event.roomId(),
-                existing.generation()
+                existing.event().generation()
         );
     }
 
@@ -149,8 +155,17 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             StudyRoomOwnerConnectionChangedEvent event,
             Duration delay
     ) {
+        scheduleAt(event, clock.instant().plus(delay));
+    }
 
-        Instant executeAt = clock.instant().plus(delay);
+    private void scheduleAt(
+            StudyRoomOwnerConnectionChangedEvent event,
+            Instant executeAt
+    ) {
+        if (shuttingDown) {
+            pending.remove(event.roomId());
+            return;
+        }
 
         try {
 
@@ -161,9 +176,11 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
                     );
 
             if (future == null) {
+                retainUnscheduledLocked(event, executeAt);
                 log.error(
-                        "Owner offline task was not scheduled: roomId={}",
-                        event.roomId()
+                        "Owner offline task was not scheduled: roomId={}, generation={}",
+                        event.roomId(),
+                        event.generation()
                 );
                 return;
             }
@@ -171,20 +188,22 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             pending.put(
                     event.roomId(),
                     new Pending(
-                            event.ownerId(),
-                            event.generation(),
+                            event,
+                            executeAt,
                             future
                     )
             );
 
             log.debug(
-                    "Owner offline grace scheduled: roomId={}, generation={}, delaySeconds={}",
+                    "Owner offline grace scheduled: roomId={}, generation={}, executeAt={}",
                     event.roomId(),
                     event.generation(),
-                    delay.toSeconds()
+                    executeAt
             );
 
         } catch (RuntimeException ex) {
+
+            retainUnscheduledLocked(event, executeAt);
 
             log.error(
                     "Owner offline scheduling failed: roomId={}, generation={}",
@@ -193,6 +212,20 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
                     ex
             );
         }
+    }
+
+    private void retainUnscheduledLocked(
+            StudyRoomOwnerConnectionChangedEvent event,
+            Instant executeAt
+    ) {
+        if (shuttingDown || !isCurrentOffline(event)) {
+            pending.remove(event.roomId());
+            return;
+        }
+        pending.put(
+                event.roomId(),
+                new Pending(event, executeAt, null)
+        );
     }
 
     // =========================================
@@ -209,8 +242,8 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             Pending current = pending.get(event.roomId());
 
             if (current == null
-                    || current.generation() != event.generation()
-                    || !current.ownerId().equals(event.ownerId())) {
+                    || current.event().generation() != event.generation()
+                    || !current.event().ownerId().equals(event.ownerId())) {
                 return;
             }
 
@@ -262,12 +295,56 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             // DB 장애 시 방장이 여전히 오프라인이라면 재시도
             synchronized (this) {
 
-                if (!pending.containsKey(event.roomId())
+                if (!shuttingDown
+                        && !pending.containsKey(event.roomId())
                         && isCurrentOffline(event)) {
 
                     schedule(event, retryDelay);
                 }
             }
+        }
+    }
+
+    public synchronized void reconcileUnscheduled() {
+        if (shuttingDown || pending.isEmpty()) {
+            return;
+        }
+
+        Instant now = clock.instant();
+        for (Map.Entry<Long, Pending> entry : List.copyOf(pending.entrySet())) {
+            Long roomId = entry.getKey();
+            Pending current = entry.getValue();
+
+            if (!isCurrentOffline(current.event())) {
+                pending.remove(roomId);
+                cancelFuture(current);
+                continue;
+            }
+
+            if (current.future() != null) {
+                continue;
+            }
+
+            Instant target = current.executeAt().isBefore(now)
+                    ? now
+                    : current.executeAt();
+
+            scheduleAt(current.event(), target);
+        }
+    }
+
+    @PreDestroy
+    public synchronized void shutdown() {
+        shuttingDown = true;
+        for (Pending p : pending.values()) {
+            cancelFuture(p);
+        }
+        pending.clear();
+    }
+
+    private void cancelFuture(Pending p) {
+        if (p.future() != null) {
+            p.future().cancel(false);
         }
     }
 
@@ -288,9 +365,14 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
         return pending.containsKey(roomId);
     }
 
+    public synchronized boolean hasUnscheduledPending(Long roomId) {
+        Pending p = pending.get(roomId);
+        return p != null && p.future() == null;
+    }
+
     private record Pending(
-            UUID ownerId,
-            long generation,
+            StudyRoomOwnerConnectionChangedEvent event,
+            Instant executeAt,
             ScheduledFuture<?> future
     ) {}
 }

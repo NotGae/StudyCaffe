@@ -90,3 +90,43 @@ test('disposed sync handler never refreshes after queued notification', async ()
 
   assert.equal(refreshes, 0);
 });
+
+const tick = async () => { for (let i=0;i<5;i++) await Promise.resolve(); };
+const gate = () => { let resolve; const promise=new Promise(r=>resolve=r); return {promise,resolve}; };
+test('in-flight changes and resume bursts collapse into a trailing read, including changes during trailing', async () => {
+  const reads=[];let invalidations=0;
+  const sync=createStudySessionSync(()=>true,()=>{const g=gate();reads.push(g);return g.promise;},()=>invalidations++);
+  sync.externalChanged();await tick();
+  for(let i=0;i<5;i++){sync.externalChanged();await tick();}
+  sync.sync();sync.sync();sync.sync();
+  assert.equal(reads.length,1);assert.equal(invalidations,1);
+  reads[0].resolve();await tick();assert.equal(reads.length,2);assert.equal(invalidations,2);
+  sync.externalChanged();await tick();assert.equal(reads.length,2);
+  reads[1].resolve();await tick();assert.equal(reads.length,3);assert.equal(invalidations,3);
+  reads[2].resolve();await tick();assert.equal(reads.length,3);sync.dispose();
+});
+test('hidden or locked completion retains trailing invalidation until allowed', async () => {
+  let allowed=true;const reads=[];let invalidations=0;
+  const sync=createStudySessionSync(()=>allowed,()=>{const g=gate();reads.push(g);return g.promise;},()=>invalidations++);
+  sync.sync();allowed=false;sync.externalChanged();await tick();reads[0].resolve();await tick();
+  assert.equal(reads.length,1);assert.equal(invalidations,0);
+  allowed=true;sync.afterMutation();assert.equal(reads.length,2);assert.equal(invalidations,1);
+  reads[1].resolve();await tick();sync.dispose();
+});
+test('disposed in-flight handler never starts its pending trailing read', async () => {
+  const g=gate();let reads=0;
+  const sync=createStudySessionSync(()=>true,()=>{reads++;return g.promise;},()=>{});
+  sync.sync();sync.externalChanged();await tick();sync.dispose();g.resolve();await tick();assert.equal(reads,1);
+});
+test('rejected read releases the flight without losing a pending change', async () => {
+  let reject;let reads=0;
+  const sync=createStudySessionSync(()=>true,()=>{reads++;return reads===1?new Promise((_,r)=>reject=r):Promise.resolve();},()=>{});
+  sync.sync();sync.externalChanged();await tick();reject(new Error('fixture'));await tick();assert.equal(reads,2);sync.dispose();
+});
+
+test('ordinary sync during mutation does not queue a redundant read', async () => {
+  let locked=true;let reads=0;
+  const sync=createStudySessionSync(()=>!locked,()=>{reads++;},()=>{});
+  sync.sync();locked=false;sync.afterMutation();assert.equal(reads,0);
+  sync.externalChanged();await tick();assert.equal(reads,1);sync.dispose();
+});

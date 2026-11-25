@@ -76,17 +76,25 @@ export function createRoomStudyStatus(roomId: number, changed: (state: RoomStudy
   denied: () => void, fetchSnapshot = getRoomStudyStatus, now = () => performance.now()) {
   let state = emptyRoomStudyStatus();
   let refreshQueued = false;
+  let notifyScheduled = false;
   let stopped = false;
   let started = false;
-  // Retain only the latest received event per member during a request.
-  let buffered = new Map<string, TimedStudyStatus>();
   const abort = new AbortController();
   const emit = () => changed({ ...state });
+  function scheduleRefresh() {
+    if (stopped || !started) return;
+    if (state.loading) { refreshQueued = true; return; }
+    if (notifyScheduled) return;
+    notifyScheduled = true;
+    queueMicrotask(() => {
+      notifyScheduled = false;
+      if (!stopped && started) void refresh();
+    });
+  }
   async function refresh(force = false) {
     if (stopped || !started) return;
     if (state.loading) { if (force) refreshQueued = true; return; }
-    // After initialization, events received before this request are superseded by its snapshot.
-    if (state.initialized) buffered = new Map();
+    notifyScheduled = false;
     state = { ...state, loading: true, error: "" }; emit();
     try {
       const snapshot = parseStudySnapshot(await fetchSnapshot(roomId, abort.signal), roomId);
@@ -94,9 +102,6 @@ export function createRoomStudyStatus(roomId: number, changed: (state: RoomStudy
       const receivedAt = now();
       const serverTimeMs = Date.parse(snapshot.serverTime);
       const members = new Map(snapshot.members.map(member => [member.memberId, { member, serverTimeMs, receivedAt }]));
-      // The protocol has no revision. Replay in receive order; timestamps are not DB sequence numbers.
-      for (const [id, event] of buffered) members.set(id, event);
-      buffered = new Map();
       state = { members, initialized: true, loading: false, error: "" }; emit();
     } catch (error) {
       if (stopped) return;
@@ -104,14 +109,15 @@ export function createRoomStudyStatus(roomId: number, changed: (state: RoomStudy
       state = { ...state, loading: false, error: forbidden ? "로그인과 현재 활성 방 소속을 확인해 주세요." :
         error instanceof ApiError && error.status === 404 ? "공부 상태 정보를 아직 사용할 수 없습니다. 잠시 후 다시 확인해 주세요." :
           "공부 상태를 불러오지 못했습니다. 다시 확인해 주세요." };
+      refreshQueued = false;
       if (forbidden) {
         state.members = new Map(); state.initialized = false;
-        stopped = true; buffered.clear(); abort.abort();
+        stopped = true; notifyScheduled = false; abort.abort();
       }
       emit();
       if (forbidden) denied();
     } finally {
-      if (refreshQueued && !stopped) { refreshQueued = false; void refresh(); }
+      if (refreshQueued && !stopped && !state.error) { refreshQueued = false; void refresh(); }
     }
   }
   return {
@@ -120,16 +126,14 @@ export function createRoomStudyStatus(roomId: number, changed: (state: RoomStudy
     receive(body: string) {
       if (stopped) return;
       try {
-        const event = parseStudyEvent(JSON.parse(body), roomId);
-        const value = { member: event.member, serverTimeMs: Date.parse(event.occurredAt), receivedAt: now() };
-        if (state.loading || !state.initialized || state.error) buffered.set(event.member.memberId, value);
-        if (state.initialized) {
-          state = { ...state, members: new Map(state.members).set(event.member.memberId, value) }; emit();
-        }
+        parseStudyEvent(JSON.parse(body), roomId);
+        // Treat STOMP study-status events as notifications and converge via single-flight REST snapshots.
+        if (state.loading) { refreshQueued = true; return; }
+        if (started) scheduleRefresh();
       } catch { state = { ...state, error: "공부 상태 이벤트를 확인하지 못했습니다. 상태를 새로고침해 주세요." }; emit(); }
     },
     dispose() {
-      stopped = true; abort.abort(); buffered.clear();
+      stopped = true; refreshQueued = false; notifyScheduled = false; abort.abort();
       state = emptyRoomStudyStatus(); emit();
     },
   };

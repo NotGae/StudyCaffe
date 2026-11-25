@@ -19,7 +19,8 @@ export function useStudySession() {
   const syncHandler = useRef<
     ReturnType<typeof createStudySessionSync> | null
   >(null);
-  const refresh = useCallback(async () => {
+  const readFlight = useRef<Promise<void> | null>(null);
+  const read = useCallback(async () => {
     const version = ++sequence.current;
     readController.current?.abort();
     const controller = new AbortController();
@@ -36,6 +37,15 @@ export function useStudySession() {
       if (err instanceof ApiError && err.status === 401) { setExpired(true); setSnapshot(null); }
     } finally { if (mounted.current && version === sequence.current) setLoading(false); }
   }, []);
+  const refresh = useCallback(() => {
+    if (readFlight.current && !readController.current?.signal.aborted) return readFlight.current;
+    const flight = read();
+    readFlight.current = flight;
+    void flight.then(() => {
+      if (readFlight.current === flight) readFlight.current = null;
+    });
+    return flight;
+  }, [read]);
   const cancelRead = useCallback(() => { ++sequence.current; readController.current?.abort(); }, []);
 
     useEffect(() => {
@@ -43,7 +53,7 @@ export function useStudySession() {
 
       const handler = createStudySessionSync(
         () => document.visibilityState === "visible" && !locked.current,
-        () => { void refresh(); },
+        refresh,
         () => {
           setHistoryVersion(v => v + 1);
           setStatisticsVersion(v => v + 1);
