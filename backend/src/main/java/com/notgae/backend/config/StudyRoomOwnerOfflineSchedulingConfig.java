@@ -1,10 +1,21 @@
 package com.notgae.backend.config;
 
+import com.notgae.backend.realtime.presence.service.StudyRoomOwnerLookupRetryCoordinator;
+import com.notgae.backend.realtime.presence.service.StudyRoomOwnerOfflineGraceCoordinator;
+
+import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+@Slf4j
 @Configuration(proxyBeanMethods = false)
 public class StudyRoomOwnerOfflineSchedulingConfig {
 
@@ -25,5 +36,41 @@ public class StudyRoomOwnerOfflineSchedulingConfig {
         scheduler.setWaitForTasksToCompleteOnShutdown(false);
 
         return scheduler;
+    }
+
+    @Bean(destroyMethod = "close")
+    @ConditionalOnProperty(
+            prefix = "notgae.playlist.owner-offline",
+            name = "enabled",
+            havingValue = "true"
+    )
+    public AutoCloseable ownerOfflineReconcileRunner(
+            StudyRoomOwnerOfflineGraceCoordinator graceCoordinator,
+            StudyRoomOwnerLookupRetryCoordinator lookupRetryCoordinator,
+            @Value("${notgae.playlist.owner-offline.retry-seconds:2}")
+            long retrySeconds
+    ) {
+        long intervalSeconds = Math.max(1L, retrySeconds);
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "owner-offline-reconcile-");
+            thread.setDaemon(true);
+            return thread;
+        });
+
+        executor.scheduleWithFixedDelay(
+                () -> {
+                    try {
+                        graceCoordinator.reconcileUnscheduled();
+                        lookupRetryCoordinator.reconcileUnscheduled();
+                    } catch (RuntimeException ex) {
+                        log.error("Owner offline reconcile sweep failed", ex);
+                    }
+                },
+                intervalSeconds,
+                intervalSeconds,
+                TimeUnit.SECONDS
+        );
+
+        return executor::shutdownNow;
     }
 }

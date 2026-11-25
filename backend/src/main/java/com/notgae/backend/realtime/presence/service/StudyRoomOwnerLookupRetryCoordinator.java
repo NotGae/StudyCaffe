@@ -1,9 +1,12 @@
 package com.notgae.backend.realtime.presence.service;
 
+import com.notgae.backend.realtime.event.StudyRoomOwnerConnectionChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomOwnerLookupFailedEvent;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 import com.notgae.backend.studyroom.service.StudyRoomOwnerOfflineTxService;
+
+import jakarta.annotation.PreDestroy;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -17,9 +20,11 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ScheduledFuture;
 
 @Slf4j
 @Component
@@ -38,9 +43,9 @@ public class StudyRoomOwnerLookupRetryCoordinator {
     private final Duration gracePeriod;
     private final Duration retryDelay;
 
-    // ownerId -> 예약된 generation
-    private final ConcurrentHashMap<UUID, Long> pending =
-            new ConcurrentHashMap<>();
+    // ownerId -> 예약/미예약 복구 작업 (synchronized로 보호)
+    private final Map<UUID, Pending> pending = new HashMap<>();
+    private boolean shuttingDown = false;
 
     public StudyRoomOwnerLookupRetryCoordinator(
             StudyRoomOwnerConnectionRegistry registry,
@@ -70,17 +75,46 @@ public class StudyRoomOwnerLookupRetryCoordinator {
     }
 
     @EventListener
-    public void onLookupFailed(
+    public synchronized void onLookupFailed(
             StudyRoomOwnerLookupFailedEvent event
     ) {
-        if (!isCurrentOffline(event)) {
+        if (shuttingDown || !isCurrentOffline(event)) {
             return;
         }
 
-        schedule(
+        Pending existing = pending.get(event.ownerId());
+        if (existing != null
+                && existing.event().generation() >= event.generation()) {
+            return;
+        }
+
+        if (existing != null) {
+            cancelFuture(existing);
+            pending.remove(event.ownerId());
+        }
+
+        scheduleLocked(
                 event,
                 event.disconnectedAt().plus(gracePeriod)
         );
+    }
+
+    @EventListener
+    public synchronized void onOwnerConnectionChanged(
+            StudyRoomOwnerConnectionChangedEvent event
+    ) {
+        if (!event.online()) {
+            return;
+        }
+
+        Pending existing = pending.get(event.ownerId());
+        if (existing == null
+                || event.generation() < existing.event().generation()) {
+            return;
+        }
+
+        pending.remove(event.ownerId());
+        cancelFuture(existing);
     }
 
     private boolean isCurrentOffline(
@@ -95,28 +129,17 @@ public class StudyRoomOwnerLookupRetryCoordinator {
         );
     }
 
-    private void schedule(
+    private void scheduleLocked(
             StudyRoomOwnerLookupFailedEvent event,
             Instant executeAt
     ) {
-        AtomicBoolean accepted = new AtomicBoolean(false);
-
-        pending.compute(event.ownerId(), (id, existing) -> {
-            if (existing != null
-                    && existing >= event.generation()) {
-                return existing;
-            }
-
-            accepted.set(true);
-            return event.generation();
-        });
-
-        if (!accepted.get()) {
+        if (shuttingDown) {
+            pending.remove(event.ownerId());
             return;
         }
 
         try {
-            var future = taskScheduler.schedule(
+            ScheduledFuture<?> future = taskScheduler.schedule(
                     () -> execute(event),
                     executeAt
             );
@@ -126,11 +149,20 @@ public class StudyRoomOwnerLookupRetryCoordinator {
                         "방장 오프라인 복구 작업을 예약하지 못했습니다."
                 );
             }
-        } catch (RuntimeException ex) {
-            pending.remove(
+
+            pending.put(
                     event.ownerId(),
-                    event.generation()
+                    new Pending(event, executeAt, future)
             );
+        } catch (RuntimeException ex) {
+            if (shuttingDown || !isCurrentOffline(event)) {
+                pending.remove(event.ownerId());
+            } else {
+                pending.put(
+                        event.ownerId(),
+                        new Pending(event, executeAt, null)
+                );
+            }
 
             log.error(
                     "Owner lookup recovery scheduling failed: ownerId={}, generation={}",
@@ -141,7 +173,6 @@ public class StudyRoomOwnerLookupRetryCoordinator {
         }
     }
 
-
     private void execute(
             StudyRoomOwnerLookupFailedEvent event
     ) {
@@ -149,11 +180,13 @@ public class StudyRoomOwnerLookupRetryCoordinator {
         long generation = event.generation();
 
         // 다른 세대로 교체됐거나 이미 종료된 작업은 무시
-        if (!java.util.Objects.equals(
-                pending.get(ownerId),
-                generation
-        )) {
-            return;
+        synchronized (this) {
+            Pending current = pending.get(ownerId);
+            if (current == null
+                    || current.event().generation() != generation) {
+                return;
+            }
+            pending.remove(ownerId);
         }
 
         boolean retry = false;
@@ -191,21 +224,77 @@ public class StudyRoomOwnerLookupRetryCoordinator {
             );
 
             retry = isCurrentOffline(event);
-
-        } finally {
-            // 새로운 generation의 예약은 삭제하지 않음
-            pending.remove(ownerId, generation);
         }
 
-        if (retry && isCurrentOffline(event)) {
-            schedule(
-                    event,
-                    clock.instant().plus(retryDelay)
-            );
+        if (retry) {
+            synchronized (this) {
+                if (!shuttingDown
+                        && !pending.containsKey(ownerId)
+                        && isCurrentOffline(event)) {
+                    scheduleLocked(
+                            event,
+                            clock.instant().plus(retryDelay)
+                    );
+                }
+            }
         }
     }
 
-    public boolean hasPending(UUID ownerId) {
+    public synchronized void reconcileUnscheduled() {
+        if (shuttingDown || pending.isEmpty()) {
+            return;
+        }
+
+        Instant now = clock.instant();
+        for (Map.Entry<UUID, Pending> entry : List.copyOf(pending.entrySet())) {
+            UUID ownerId = entry.getKey();
+            Pending current = entry.getValue();
+
+            if (!isCurrentOffline(current.event())) {
+                pending.remove(ownerId);
+                cancelFuture(current);
+                continue;
+            }
+
+            if (current.future() != null) {
+                continue;
+            }
+
+            Instant target = current.executeAt().isBefore(now)
+                    ? now
+                    : current.executeAt();
+
+            scheduleLocked(current.event(), target);
+        }
+    }
+
+    @PreDestroy
+    public synchronized void shutdown() {
+        shuttingDown = true;
+        for (Pending p : pending.values()) {
+            cancelFuture(p);
+        }
+        pending.clear();
+    }
+
+    private void cancelFuture(Pending p) {
+        if (p.future() != null) {
+            p.future().cancel(false);
+        }
+    }
+
+    public synchronized boolean hasPending(UUID ownerId) {
         return pending.containsKey(ownerId);
     }
+
+    public synchronized boolean hasUnscheduledPending(UUID ownerId) {
+        Pending p = pending.get(ownerId);
+        return p != null && p.future() == null;
+    }
+
+    private record Pending(
+            StudyRoomOwnerLookupFailedEvent event,
+            Instant executeAt,
+            ScheduledFuture<?> future
+    ) {}
 }
