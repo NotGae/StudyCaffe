@@ -38,14 +38,18 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -64,6 +68,7 @@ public class StudyRoomService {
     private final StudyRoomPlaylistItemRepository playlistRepository;
     private final StudyRoomPlaylistHistoryRepository historyRepository;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     private static final List<StudySessionStatus> ACTIVE_STATUSES =
             List.of(
@@ -203,7 +208,7 @@ public class StudyRoomService {
     // 스터디룸 가입
     // ==========================
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(
             cacheNames = "studyRoomDetail",
             key = "#roomId"
@@ -215,7 +220,7 @@ public class StudyRoomService {
         return join(roomId, memberId, null);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(
             cacheNames = "studyRoomDetail",
             key = "#roomId"
@@ -225,69 +230,86 @@ public class StudyRoomService {
             UUID memberId,
             String password
     ) {
-        // 1. 회원 행 잠금
-        Member member = getMemberForUpdate(memberId);
+        // 1. 비잠금 사전 검증 (DB 행 잠금 없이 비공개 여부 확인; 비공개방일 때만 Redis/BCrypt 전 기본 자격 선검사)
+        JoinPreflight preflight = executeInReadOnlyTx(() -> {
+            StudyRoom room = getRoom(roomId);
+            if (!room.isPrivate()) {
+                return new JoinPreflight(false, null);
+            }
 
-        // 2. 방 행 잠금
-        StudyRoom room = getRoomForUpdate(roomId);
-        validateActive(room);
+            if (!memberRepository.existsById(memberId)) {
+                throw new BusinessException(ErrorCode.MEMBER_NOT_FOUND);
+            }
+            validateActive(room);
+            validateNotBanned(roomId, memberId);
+            validateNoExistingMembership(roomId, memberId);
 
-        // 밴된 회원은 PUBLIC / PRIVATE 구분 없이 가입 불가
-        if (banRepository.existsByRoom_IdAndMember_Id(
-                roomId,
-                memberId
-        )) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "이 스터디룸에 입장할 수 없습니다."
+            return new JoinPreflight(
+                    true,
+                    room.getPasswordHash()
             );
+        });
+
+        // 2. DB 잠금 밖에서 Redis 시도 제한 및 BCrypt 검증 수행
+        boolean rateLimitAcquired = false;
+        if (preflight.isPrivate()) {
+            joinAttemptLimiter.acquire(memberId, roomId);
+            rateLimitAcquired = true;
+            verifyJoinPasswordHash(preflight.passwordHash(), password);
         }
 
-        // 3. 현재 소속 방 확인
-        var membership = roomMemberRepository.findByMemberId(memberId);
+        final boolean acquiredBeforeLock = rateLimitAcquired;
 
-        if (membership.isPresent()) {
-            Long currentRoomId = membership.get().getRoom().getId();
+        // 3. 짧은 쓰기 트랜잭션: 기존 회원 -> 방 잠금 순서 유지 및 최신 DB 상태 재검증
+        return executeInTx(() -> {
+            // 3-1. 회원 행 잠금
+            Member member = getMemberForUpdate(memberId);
 
-            if (currentRoomId.equals(roomId)) {
-                throw new BusinessException(
-                        ErrorCode.ROOM_ALREADY_JOINED
+            // 3-2. 방 행 잠금 (새 영속성 컨텍스트에서 최신 행 조회)
+            StudyRoom room = getRoomForUpdate(roomId);
+            validateActive(room);
+            validateNotBanned(roomId, memberId);
+            validateNoExistingMembership(roomId, memberId);
+
+            // 3-3. 잠금 전후 공개 범위/비밀번호 변경 경합 재검증
+            if (room.isPrivate()) {
+                if (!acquiredBeforeLock) {
+                    joinAttemptLimiter.acquire(memberId, roomId);
+                    verifyJoinPassword(room, password);
+                } else if (!Objects.equals(
+                        preflight.passwordHash(),
+                        room.getPasswordHash()
+                )) {
+                    verifyJoinPassword(room, password);
+                }
+            } else if (!room.isPublic()) {
+                throw new IllegalStateException(
+                        "유효하지 않은 스터디룸 공개 범위입니다."
                 );
             }
 
-            throw new BusinessException(
-                    ErrorCode.ROOM_ALREADY_IN_ANOTHER_ROOM
+            // 3-4. 정원 검사
+            long memberCount =
+                    roomMemberRepository.countByRoomId(roomId);
+
+            if (memberCount >= room.getCapacity()) {
+                throw new BusinessException(ErrorCode.ROOM_FULL);
+            }
+
+            // 3-5. 가입
+            StudyRoomMember roomMember = StudyRoomMember.builder()
+                    .room(room)
+                    .member(member)
+                    .build();
+
+            roomMemberRepository.save(roomMember);
+
+            eventPublisher.publishEvent(
+                    new StudyRoomRosterChangedEvent(roomId)
             );
-        }
 
-        if (room.isPrivate()) {
-            // 비밀번호 검증 전에 시도 횟수를 선점
-            joinAttemptLimiter.acquire(memberId, roomId);
-        }
-
-        verifyJoinPassword(room, password);
-
-        // 4. 정원 검사
-        long memberCount =
-                roomMemberRepository.countByRoomId(roomId);
-
-        if (memberCount >= room.getCapacity()) {
-            throw new BusinessException(ErrorCode.ROOM_FULL);
-        }
-
-        // 5. 가입
-        StudyRoomMember roomMember = StudyRoomMember.builder()
-                .room(room)
-                .member(member)
-                .build();
-
-        roomMemberRepository.save(roomMember);
-
-        eventPublisher.publishEvent(
-                new StudyRoomRosterChangedEvent(roomId)
-        );
-
-        return StudyRoomResponse.from(room, memberCount + 1);
+            return StudyRoomResponse.from(room, memberCount + 1);
+        });
     }
 
 
@@ -463,7 +485,7 @@ public class StudyRoomService {
     // 스터디룸 공개정책변경
     // ==========================
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(
             cacheNames = "studyRoomDetail",
             key = "#roomId"
@@ -473,80 +495,46 @@ public class StudyRoomService {
             UUID memberId,
             StudyRoomVisibilityChangeRequest request
     ) {
+        // 1. 비잠금 사전 검증 (방장 권한, ACTIVE, 전환 가능 여부)
+        StudyRoomVisibility target = executeInReadOnlyTx(() -> {
+            StudyRoom room = getRoom(roomId);
+            validateOwner(room, memberId);
+            validateActive(room);
+            return validateVisibilityTarget(room, request);
+        });
 
-        // 1. 방 행 잠금
-        StudyRoom room = getRoomForUpdate(roomId);
+        // 2. DB 잠금 밖에서 BCrypt 해싱 수행
+        String passwordHash = target == StudyRoomVisibility.PRIVATE
+                ? encodeRoomPassword(
+                        StudyRoomVisibility.PRIVATE,
+                        request.password()
+                )
+                : null;
 
-        // 2. 방장 권한 및 ACTIVE 검증
-        validateOwner(room, memberId);
-        validateActive(room);
+        // 3. 짧은 쓰기 트랜잭션에서 방 행 잠금 및 최신 상태 재검증 후 반영
+        return executeInTx(() -> {
+            StudyRoom room = getRoomForUpdate(roomId);
+            validateOwner(room, memberId);
+            validateActive(room);
+            validateVisibilityTarget(room, request);
 
-        StudyRoomVisibility target = request.visibility();
-
-        // 3. 공개 범위 필수
-        if (target == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "변경할 공개 범위가 필요합니다."
-            );
-        }
-
-        // 4. 같은 공개 범위로 변경하는 요청 거부
-        if (room.getVisibility() == target) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "이미 해당 공개 범위로 설정되어 있습니다."
-            );
-        }
-
-        String passwordHash;
-
-        if (target == StudyRoomVisibility.PUBLIC) {
-
-            // 5-A. 공개방으로 변경
-            if (request.password() != null) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "공개방 전환 시 비밀번호를 전달할 수 없습니다."
-                );
-            }
-
-            passwordHash = null;
-
-        } else if (target == StudyRoomVisibility.PRIVATE) {
-
-            // 5-B. 비공개방으로 변경
-            // 기존 생성 API와 동일한 비밀번호 정책
-            passwordHash = encodeRoomPassword(
-                    StudyRoomVisibility.PRIVATE,
-                    request.password()
+            room.changeVisibility(
+                    target,
+                    passwordHash
             );
 
-        } else {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "지원하지 않는 공개 범위입니다."
-            );
-        }
+            long memberCount =
+                    roomMemberRepository.countByRoomId(roomId);
 
-        // 6. 도메인 상태 변경
-        room.changeVisibility(
-                target,
-                passwordHash
-        );
-
-        // 7. 기존 가입 회원 유지
-        long memberCount =
-                roomMemberRepository.countByRoomId(roomId);
-
-        return StudyRoomResponse.from(room, memberCount);
+            return StudyRoomResponse.from(room, memberCount);
+        });
     }
 
     // ==========================
     // 스터디룸 비밀번호 변경
     // ==========================
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(
             cacheNames = "studyRoomDetail",
             key = "#roomId"
@@ -556,30 +544,31 @@ public class StudyRoomService {
             UUID memberId,
             StudyRoomPasswordChangeRequest request
     ) {
+        // 1. 비잠금 사전 검증 (방장 권한, ACTIVE, 비공개방 여부)
+        executeInReadOnlyTx(() -> {
+            StudyRoom room = getRoom(roomId);
+            validateOwner(room, memberId);
+            validateActive(room);
+            validatePrivateForPasswordChange(room);
+            return null;
+        });
 
-        // 1. 방 행 잠금
-        StudyRoom room = getRoomForUpdate(roomId);
-
-        // 2. 방장 권한 및 ACTIVE 검증
-        validateOwner(room, memberId);
-        validateActive(room);
-
-        // 3. 비공개방만 변경 허용
-        if (!room.isPrivate()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "공개 스터디룸에는 비밀번호를 설정할 수 없습니다."
-            );
-        }
-
-        // 4. 기존 비밀번호 규칙 검증 및 BCrypt 해싱
+        // 2. DB 잠금 밖에서 비밀번호 규칙 검증 및 BCrypt 해싱
         String newPasswordHash = encodeRoomPassword(
                 StudyRoomVisibility.PRIVATE,
                 request.newPassword()
         );
 
-        // 5. 도메인 메서드를 통한 변경
-        room.changePassword(newPasswordHash);
+        // 3. 짧은 쓰기 트랜잭션에서 방 행 잠금 및 최신 상태 재검증 후 반영
+        executeInTx(() -> {
+            StudyRoom room = getRoomForUpdate(roomId);
+            validateOwner(room, memberId);
+            validateActive(room);
+            validatePrivateForPasswordChange(room);
+
+            room.changePassword(newPasswordHash);
+            return null;
+        });
     }
 
     // ==========================
@@ -697,18 +686,21 @@ public class StudyRoomService {
             );
         }
 
-        // 3. 누락 / 빈 비밀번호 거부
+        // 3. 누락 / 빈 비밀번호 거부 및 해시 비교
+        verifyJoinPasswordHash(room.getPasswordHash(), password);
+    }
+
+    private void verifyJoinPasswordHash(
+            String storedHash,
+            String password
+    ) {
         if (password == null || password.isBlank()) {
             throw invalidRoomPassword();
         }
 
-        // 4. BCrypt 입력 제한
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw invalidRoomPassword();
         }
-
-        // 5. 저장된 해시를 이용해 비교
-        String storedHash = room.getPasswordHash();
 
         if (storedHash == null
                 || !passwordEncoder.matches(password, storedHash)) {
@@ -716,6 +708,105 @@ public class StudyRoomService {
             throw invalidRoomPassword();
         }
     }
+
+    private void validateNotBanned(Long roomId, UUID memberId) {
+        if (banRepository.existsByRoom_IdAndMember_Id(roomId, memberId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "이 스터디룸에 입장할 수 없습니다."
+            );
+        }
+    }
+
+    private void validateNoExistingMembership(Long roomId, UUID memberId) {
+        var membership = roomMemberRepository.findByMemberId(memberId);
+
+        if (membership.isPresent()) {
+            Long currentRoomId = membership.get().getRoom().getId();
+
+            if (currentRoomId.equals(roomId)) {
+                throw new BusinessException(
+                        ErrorCode.ROOM_ALREADY_JOINED
+                );
+            }
+
+            throw new BusinessException(
+                    ErrorCode.ROOM_ALREADY_IN_ANOTHER_ROOM
+            );
+        }
+    }
+
+    private StudyRoomVisibility validateVisibilityTarget(
+            StudyRoom room,
+            StudyRoomVisibilityChangeRequest request
+    ) {
+        StudyRoomVisibility target = request.visibility();
+
+        if (target == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "변경할 공개 범위가 필요합니다."
+            );
+        }
+
+        if (room.getVisibility() == target) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "이미 해당 공개 범위로 설정되어 있습니다."
+            );
+        }
+
+        if (target == StudyRoomVisibility.PUBLIC) {
+            if (request.password() != null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "공개방 전환 시 비밀번호를 전달할 수 없습니다."
+                );
+            }
+            return target;
+        }
+
+        if (target == StudyRoomVisibility.PRIVATE) {
+            return target;
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "지원하지 않는 공개 범위입니다."
+        );
+    }
+
+    private void validatePrivateForPasswordChange(StudyRoom room) {
+        if (!room.isPrivate()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "공개 스터디룸에는 비밀번호를 설정할 수 없습니다."
+            );
+        }
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        return transactionTemplate.execute(status -> action.get());
+    }
+
+    private <T> T executeInReadOnlyTx(Supplier<T> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        TransactionTemplate readOnly = new TransactionTemplate(
+                Objects.requireNonNull(transactionTemplate.getTransactionManager())
+        );
+        readOnly.setReadOnly(true);
+        return readOnly.execute(status -> action.get());
+    }
+
+    private record JoinPreflight(
+            boolean isPrivate,
+            String passwordHash
+    ) {}
 
     private ResponseStatusException invalidRoomPassword() {
         return new ResponseStatusException(

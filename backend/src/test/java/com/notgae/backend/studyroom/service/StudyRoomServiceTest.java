@@ -794,7 +794,9 @@ class StudyRoomServiceTest {
                 StudyRoomVisibility.PUBLIC
         );
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        lenient().when(roomRepository.findById(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+        lenient().when(roomRepository.findByIdForUpdate(ROOM_ID))
                 .thenReturn(Optional.of(actual));
 
         when(owner.getId()).thenReturn(ownerId);
@@ -844,7 +846,9 @@ class StudyRoomServiceTest {
                 StudyRoomVisibility.PRIVATE
         );
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        lenient().when(roomRepository.findById(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+        lenient().when(roomRepository.findByIdForUpdate(ROOM_ID))
                 .thenReturn(Optional.of(actual));
 
         when(owner.getId()).thenReturn(ownerId);
@@ -881,7 +885,9 @@ class StudyRoomServiceTest {
                 StudyRoomVisibility.PRIVATE
         );
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        lenient().when(roomRepository.findById(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+        lenient().when(roomRepository.findByIdForUpdate(ROOM_ID))
                 .thenReturn(Optional.of(actual));
 
         when(owner.getId()).thenReturn(ownerId);
@@ -916,7 +922,9 @@ class StudyRoomServiceTest {
                 StudyRoomVisibility.PUBLIC
         );
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        lenient().when(roomRepository.findById(ROOM_ID))
+                .thenReturn(Optional.of(actual));
+        lenient().when(roomRepository.findByIdForUpdate(ROOM_ID))
                 .thenReturn(Optional.of(actual));
 
         when(owner.getId()).thenReturn(ownerId);
@@ -1043,7 +1051,8 @@ class StudyRoomServiceTest {
     }
 
     private void lockedRoom() {
-        when(roomRepository.findByIdForUpdate(ROOM_ID)).thenReturn(Optional.of(room));
+        lenient().when(roomRepository.findById(ROOM_ID)).thenReturn(Optional.of(room));
+        lenient().when(roomRepository.findByIdForUpdate(ROOM_ID)).thenReturn(Optional.of(room));
     }
 
     private void activeLockedRoom() {
@@ -1052,8 +1061,8 @@ class StudyRoomServiceTest {
     }
 
     private void lockedMember(UUID memberId, Member member) {
-        when(memberRepository.findByIdForUpdate(memberId))
-                .thenReturn(Optional.of(member));
+        lenient().when(memberRepository.existsById(memberId)).thenReturn(true);
+        lenient().when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
     }
 
     private void assertError(ErrorCode expected, Runnable action) {
