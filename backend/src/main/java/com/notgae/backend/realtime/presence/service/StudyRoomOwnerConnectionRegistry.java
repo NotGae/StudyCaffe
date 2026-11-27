@@ -25,12 +25,29 @@ public class StudyRoomOwnerConnectionRegistry {
     private static final class MemberState {
         private final Set<String> sessions = new HashSet<>();
         private long generation;
+        // 읽기(isCurrent/snapshot/connectionCount)를 lock-free로 제공하여
+        // Coordinator 전역 락이 특정 회원의 MemberState 락(DB 트랜잭션 점유)을 기다리지 않게 한다.
+        private volatile ConnectionSnapshot snapshot;
+
+        private MemberState(UUID memberId) {
+            this.snapshot = new ConnectionSnapshot(memberId, false, 0, 0L);
+        }
+
+        private void publishSnapshot(UUID memberId) {
+            int count = sessions.size();
+            this.snapshot = new ConnectionSnapshot(
+                    memberId,
+                    count > 0,
+                    count,
+                    generation
+            );
+        }
     }
 
     private MemberState stateFor(UUID memberId) {
         return memberStates.computeIfAbsent(
                 memberId,
-                ignored -> new MemberState()
+                MemberState::new
         );
     }
 
@@ -62,13 +79,16 @@ public class StudyRoomOwnerConnectionRegistry {
             state.sessions.add(sessionId);
 
             if (!wasOffline) {
+                state.publishSnapshot(memberId);
                 return Optional.empty();
             }
 
+            long generation = nextGeneration(state);
+            state.publishSnapshot(memberId);
             return Optional.of(new Transition(
                     memberId,
                     true,
-                    nextGeneration(state)
+                    generation
             ));
         }
     }
@@ -97,13 +117,16 @@ public class StudyRoomOwnerConnectionRegistry {
                 return Optional.empty();
             }
             if (!state.sessions.isEmpty()) {
+                state.publishSnapshot(memberId);
                 return Optional.empty();
             }
 
+            long generation = nextGeneration(state);
+            state.publishSnapshot(memberId);
             return Optional.of(new Transition(
                     memberId,
                     false,
-                    nextGeneration(state)
+                    generation
             ));
         }
     }
@@ -120,9 +143,7 @@ public class StudyRoomOwnerConnectionRegistry {
         if (state == null) {
             return 0;
         }
-        synchronized (state) {
-            return state.sessions.size();
-        }
+        return state.snapshot.connectionCount();
     }
 
     /** 이전 세대의 연결/종료 이벤트를 구별한다. */
@@ -134,10 +155,9 @@ public class StudyRoomOwnerConnectionRegistry {
         if (state == null) {
             return transition.generation() == 0L && !transition.online();
         }
-        synchronized (state) {
-            return state.generation == transition.generation()
-                    && !state.sessions.isEmpty() == transition.online();
-        }
+        ConnectionSnapshot current = state.snapshot;
+        return current.generation() == transition.generation()
+                && current.online() == transition.online();
     }
 
     public ConnectionSnapshot snapshot(UUID memberId) {
@@ -147,15 +167,7 @@ public class StudyRoomOwnerConnectionRegistry {
         if (state == null) {
             return new ConnectionSnapshot(memberId, false, 0, 0L);
         }
-        synchronized (state) {
-            int count = state.sessions.size();
-            return new ConnectionSnapshot(
-                    memberId,
-                    count > 0,
-                    count,
-                    state.generation
-            );
-        }
+        return state.snapshot;
     }
 
     private long nextGeneration(MemberState state) {

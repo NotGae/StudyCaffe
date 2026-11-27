@@ -58,19 +58,28 @@ public class StudyRoomOwnerOfflineSchedulingConfig {
         });
 
         executor.scheduleWithFixedDelay(
-                () -> {
-                    try {
-                        graceCoordinator.reconcileUnscheduled();
-                        lookupRetryCoordinator.reconcileUnscheduled();
-                    } catch (RuntimeException ex) {
-                        log.error("Owner offline reconcile sweep failed", ex);
-                    }
-                },
+                () -> runReconcileSweep(graceCoordinator, lookupRetryCoordinator),
                 intervalSeconds,
                 intervalSeconds,
                 TimeUnit.SECONDS
         );
 
         return executor::shutdownNow;
+    }
+
+    public static void runReconcileSweep(
+            StudyRoomOwnerOfflineGraceCoordinator graceCoordinator,
+            StudyRoomOwnerLookupRetryCoordinator lookupRetryCoordinator
+    ) {
+        try {
+            graceCoordinator.reconcileUnscheduled();
+        } catch (RuntimeException ex) {
+            log.error("Owner offline grace reconcile sweep failed", ex);
+        }
+        try {
+            lookupRetryCoordinator.reconcileUnscheduled();
+        } catch (RuntimeException ex) {
+            log.error("Owner lookup retry reconcile sweep failed", ex);
+        }
     }
 }
