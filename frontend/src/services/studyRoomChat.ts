@@ -41,9 +41,10 @@ export function parseChat(body: string, roomId: number): ChatMessage {
 export function appendChat(messages: ChatMessage[], message: ChatMessage) {
   return messages.some(m => m.id === message.id) ? messages : [...messages, message].sort((a, b) => a.id - b.id);
 }
-export const chatTime = (date: string) => new Intl.DateTimeFormat("ko-KR", {
+const chatTimeFormatter = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
-}).format(new Date(date));
+});
+export const chatTime = (date: string) => chatTimeFormatter.format(new Date(date));
 
 let closing: Promise<void> = Promise.resolve();
 export function createChat(roomId: number, memberId: string, callbacks: {

@@ -53,7 +53,15 @@ export function YouTubeWatchPlayer({ clock }: { clock: PlaybackClock | null }) {
     return () => {
       disposed = true; clearTimeout(readyTimeout); window.clearInterval(interval); document.removeEventListener("visibilitychange", restore);
       adapter.dispose(); if (sync.current === adapter) sync.current = null;
-      player?.destroy(); container.replaceChildren();
+      const activePlayer = player;
+      player = undefined;
+      try {
+        activePlayer?.destroy();
+      } catch (error) {
+        console.warn("YouTube player destroy failed", error);
+      } finally {
+        container.replaceChildren();
+      }
     };
   }, [attempt]);
   const stopped = !clock || clock.snapshot.status === "STOPPED";

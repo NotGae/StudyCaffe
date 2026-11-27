@@ -16,6 +16,7 @@ export function useStudySession() {
   const locked = useRef(false);
   const mounted = useRef(false);
   const readController = useRef<AbortController | null>(null);
+  const broadcastChannel = useRef<BroadcastChannel | null>(null);
   const syncHandler = useRef<
     ReturnType<typeof createStudySessionSync> | null
   >(null);
@@ -66,6 +67,7 @@ export function useStudySession() {
 
       try {
         channel = new BroadcastChannel("notgae-study");
+        broadcastChannel.current = channel;
 
         channel.onmessage = event => {
           if (event.data === "changed") {
@@ -77,8 +79,13 @@ export function useStudySession() {
       }
 
       const sync = handler.sync;
+      let lastResumeAt = -Infinity;
 
       const resume = () => {
+        if (document.visibilityState !== "visible") return;
+        const now = performance.now();
+        if (now - lastResumeAt < 250) return;
+        lastResumeAt = now;
         if (channel) {
           sync();
         } else {
@@ -107,6 +114,9 @@ export function useStudySession() {
         document.removeEventListener("visibilitychange", resume);
         window.removeEventListener("study-session-changed", sync);
 
+        if (broadcastChannel.current === channel) {
+          broadcastChannel.current = null;
+        }
         channel?.close();
       };
     }, [refresh, cancelRead]);
@@ -122,7 +132,7 @@ export function useStudySession() {
       setStatisticsVersion(v => v + 1);
       if (session.status === "COMPLETED") { setHistoryVersion(v => v + 1); setNotice("공부를 종료하고 기록을 저장했습니다."); }
       window.dispatchEvent(new Event("study-session-changed"));
-      try { const channel = new BroadcastChannel("notgae-study"); channel.postMessage("changed"); channel.close(); } catch { /* Visibility refresh remains available. */ }
+      try { broadcastChannel.current?.postMessage("changed"); } catch { /* Visibility refresh remains available. */ }
       return true;
     } catch (err) {
       if (!mounted.current) return false;
