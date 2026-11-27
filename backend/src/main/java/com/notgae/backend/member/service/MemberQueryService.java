@@ -1,5 +1,7 @@
 package com.notgae.backend.member.service;
 
+import com.notgae.backend.global.exception.BusinessException;
+import com.notgae.backend.global.exception.ErrorCode;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.dto.MemberResponse;
 import com.notgae.backend.member.repository.MemberRepository;
@@ -21,8 +23,8 @@ public class MemberQueryService {
         Member member = memberRepository
                 .findById(memberId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "Member not found: " + memberId
+                        new BusinessException(
+                                ErrorCode.MEMBER_NOT_FOUND
                         )
                 );
 

@@ -34,6 +34,16 @@ public interface StudyRoomRepository
             @Param("roomId") Long roomId
     );
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("""
+            SELECT r
+            FROM StudyRoom r
+            WHERE r.id = :roomId
+            """)
+    Optional<StudyRoom> findByIdForShare(
+            @Param("roomId") Long roomId
+    );
+
     @Query("""
         SELECT r
         FROM StudyRoom r

@@ -115,7 +115,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       setStatus(next); setNotice(reason ?? "");
       // Never expose the previous socket's auto-playback snapshot on reconnect.
       if (next !== "connected") setAutoPlayback(emptyAutoPlayback());
-      if (next === "connected") { profiles.start(); void records.load(); window.dispatchEvent(new Event("study-session-changed")); }
+      if (next === "connected") { reconnectCount.current = 0; profiles.start(); void records.load(); window.dispatchEvent(new Event("study-session-changed")); }
       if (next === "error" || next === "disconnected") {
         liveBubbles.clear(); profiles.dispose();
         clearTimeout(echoTimeout.current);
@@ -145,6 +145,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
             records.dispose(); setDraft("");
             retainedMessages.current = [];
             setHistory({ messages: [], loading: false, initialized: false, hasNext: false, error: "" });
+            setPlayback(emptyPlayback()); setPlaylist(emptyPlaylist());
             setNotice("로그인이 만료되었습니다. 다시 로그인해 주세요.");
             void revalidate();
           } else setNotice("소속 방을 확인하지 못해 자동 재연결을 중지했습니다. 다시 연결하여 확인해 주세요.");
@@ -199,7 +200,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       clearTimeout(retry); records.dispose(); void chat.disconnect(); clearTimeout(echoTimeout.current); awaitingEcho.current = null; setSending(false);
       retainedMessages.current = [];
       setHistory({ messages: [], loading: false, initialized: false, hasNext: false, error: "" });
-      setDraft(""); setAutoPlayback(emptyAutoPlayback()); setStatus("disconnected"); setNotice(event?.type === "auth-expired" ? "로그인이 만료되었습니다. 다시 로그인해 주세요." : "연결을 종료했습니다. 다시 연결하려면 로그인과 소속을 확인해 주세요.");
+      setDraft(""); setPlayback(emptyPlayback()); setPlaylist(emptyPlaylist()); setAutoPlayback(emptyAutoPlayback()); setStatus("disconnected"); setNotice(event?.type === "auth-expired" ? "로그인이 만료되었습니다. 다시 로그인해 주세요." : "연결을 종료했습니다. 다시 연결하려면 로그인과 소속을 확인해 주세요.");
     };
     window.addEventListener("chat-disconnect", disconnect); window.addEventListener("auth-expired", disconnect); window.addEventListener("pagehide", disconnect);
     const sync = () => { if (document.visibilityState === "visible") { void chat.refreshPresence(); void chat.refreshStudyStatus(); void profiles.refresh(); } };
@@ -235,8 +236,8 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
     <div className={`room-workspace ${!showChat ? "room-chat-hidden" : ""}`}><div className="room-main-column">
       <ParticipantGrid roomId={roomId} ownerId={ownerId} myId={memberId} presence={presence} studyStatus={studyStatus} roster={roster} bubbles={bubbles} connected={status === "connected"} enabled={!!capabilities?.presence} refresh={() => { void connection.current?.refreshPresence(); void connection.current?.refreshStudyStatus(); void rosterConnection.current?.refresh(); }}/>
       {timer}
-      <RoomPlayback key={`playback:${attempt}:${status}`} roomId={roomId} memberId={memberId} ownerId={ownerId} state={playback} playlist={playlist} autoPlayback={autoPlayback} connected={status === "connected"} apply={snapshot => connection.current?.applyPlayback(snapshot)} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlayback(); void connection.current?.refreshPlaylist(); void connection.current?.refreshAutoPlayback(); }}/>
-      <RoomPlaylist key={`${attempt}:${status}`} roomId={roomId} memberId={memberId} ownerId={ownerId} state={playlist} autoPlayback={autoPlayback} playback={playback} connected={status === "connected"} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlaylist(); void connection.current?.refreshPlayback(); void connection.current?.refreshAutoPlayback(); }}/>
+      <RoomPlayback roomId={roomId} memberId={memberId} ownerId={ownerId} state={playback} playlist={playlist} autoPlayback={autoPlayback} connected={status === "connected"} apply={snapshot => connection.current?.applyPlayback(snapshot)} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlayback(); void connection.current?.refreshPlaylist(); void connection.current?.refreshAutoPlayback(); }}/>
+      <RoomPlaylist roomId={roomId} memberId={memberId} ownerId={ownerId} state={playlist} autoPlayback={autoPlayback} playback={playback} connected={status === "connected"} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlaylist(); void connection.current?.refreshPlayback(); void connection.current?.refreshAutoPlayback(); }}/>
     </div><section className="chat-panel" id="room-chat-panel" aria-label="스터디룸 채팅" hidden={!showChat}>
       <div className="chat-heading"><h2>채팅</h2><span role="status" className={`connection-status connection-${status}`}>{{ connecting: "연결 중", connected: "● 연결됨", disconnected: "연결 끊김", error: "연결 오류" }[status]}</span></div>
       {capError && <p role="alert" className="small text-danger">{capError}<button className="btn btn-sm btn-outline-secondary" disabled={capPending} onClick={retryCapabilities}>{capPending ? "확인 중…" : "다시 확인"}</button></p>}

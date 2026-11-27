@@ -59,9 +59,10 @@ public class StudyRoomChatService {
                         )
                 );
 
-        // 3. 스터디룸 락 획득
+        // 3. 스터디룸 공유 락(PostgreSQL FOR SHARE) 획득
+        // 동시 채팅끼리는 병렬 실행하되, 방 폐쇄/변경(FOR UPDATE)과는 엄격히 직렬화한다.
         StudyRoom room = roomRepository
-                .findByIdForUpdate(roomId)
+                .findByIdForShare(roomId)
                 .orElseThrow(() ->
                         new BusinessException(
                                 ErrorCode.ROOM_NOT_FOUND

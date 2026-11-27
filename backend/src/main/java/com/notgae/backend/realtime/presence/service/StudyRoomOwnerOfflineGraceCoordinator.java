@@ -40,10 +40,13 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
     private final Duration gracePeriod;
     private final Duration retryDelay;
 
+    private static final int FAILURE_LOG_SUMMARY_INTERVAL = 30;
+
     // roomId -> 예약/미예약 유예 작업
     // 접근은 Coordinator의 synchronized 블록 안에서만 수행
     private final Map<Long, Pending> pending = new HashMap<>();
     private boolean shuttingDown = false;
+    private boolean scheduling = false;
 
     public StudyRoomOwnerOfflineGraceCoordinator(
             StudyRoomOwnerConnectionRegistry registry,
@@ -155,76 +158,140 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             StudyRoomOwnerConnectionChangedEvent event,
             Duration delay
     ) {
-        scheduleAt(event, clock.instant().plus(delay));
+        scheduleAt(event, clock.instant().plus(delay), 0);
     }
 
     private void scheduleAt(
             StudyRoomOwnerConnectionChangedEvent event,
-            Instant executeAt
+            Instant executeAt,
+            int previousFailures
     ) {
         if (shuttingDown) {
             pending.remove(event.roomId());
             return;
         }
 
+        Object token = new Object();
+        Pending placeholder = new Pending(token, event, executeAt, null, previousFailures);
+        pending.put(event.roomId(), placeholder);
+
+        boolean previousScheduling = scheduling;
+        scheduling = true;
         try {
 
             ScheduledFuture<?> future =
                     taskScheduler.schedule(
-                            () -> onGraceExpired(event),
+                            () -> onGraceExpired(event, token, previousFailures),
                             executeAt
                     );
 
+            if (pending.get(event.roomId()) != placeholder) {
+                return;
+            }
+
             if (future == null) {
-                retainUnscheduledLocked(event, executeAt);
-                log.error(
-                        "Owner offline task was not scheduled: roomId={}, generation={}",
-                        event.roomId(),
-                        event.generation()
-                );
+                int failures = previousFailures + 1;
+                retainUnscheduledLocked(event, executeAt, placeholder, failures);
+                logSchedulingFailure(event, failures, null);
                 return;
             }
 
             pending.put(
                     event.roomId(),
                     new Pending(
+                            token,
                             event,
                             executeAt,
-                            future
+                            future,
+                            previousFailures
                     )
             );
 
-            log.debug(
-                    "Owner offline grace scheduled: roomId={}, generation={}, executeAt={}",
-                    event.roomId(),
-                    event.generation(),
-                    executeAt
-            );
+            if (previousFailures > 0) {
+                log.info(
+                        "Owner offline grace scheduling recovered after {} failures: roomId={}, generation={}",
+                        previousFailures,
+                        event.roomId(),
+                        event.generation()
+                );
+            } else {
+                log.debug(
+                        "Owner offline grace scheduled: roomId={}, generation={}, executeAt={}",
+                        event.roomId(),
+                        event.generation(),
+                        executeAt
+                );
+            }
 
         } catch (RuntimeException ex) {
+            int failures = previousFailures + 1;
+            retainUnscheduledLocked(event, executeAt, placeholder, failures);
+            logSchedulingFailure(event, failures, ex);
+        } finally {
+            scheduling = previousScheduling;
+        }
+    }
 
-            retainUnscheduledLocked(event, executeAt);
-
-            log.error(
-                    "Owner offline scheduling failed: roomId={}, generation={}",
+    private void logSchedulingFailure(
+            StudyRoomOwnerConnectionChangedEvent event,
+            int failures,
+            RuntimeException ex
+    ) {
+        if (failures == 1) {
+            if (ex == null) {
+                log.error(
+                        "Owner offline task was not scheduled: roomId={}, generation={}",
+                        event.roomId(),
+                        event.generation()
+                );
+            } else {
+                log.error(
+                        "Owner offline scheduling failed: roomId={}, generation={}",
+                        event.roomId(),
+                        event.generation(),
+                        ex
+                );
+            }
+        } else if (failures % FAILURE_LOG_SUMMARY_INTERVAL == 0) {
+            log.warn(
+                    "Owner offline scheduling still failing (attempts={}): roomId={}, generation={}, cause={}",
+                    failures,
                     event.roomId(),
                     event.generation(),
-                    ex
+                    ex == null ? "null ScheduledFuture" : ex.getMessage()
+            );
+        } else {
+            log.debug(
+                    "Owner offline scheduling retry failed (attempts={}): roomId={}, generation={}",
+                    failures,
+                    event.roomId(),
+                    event.generation()
             );
         }
     }
 
     private void retainUnscheduledLocked(
             StudyRoomOwnerConnectionChangedEvent event,
-            Instant executeAt
+            Instant executeAt,
+            Pending expectedPlaceholder,
+            int failureCount
     ) {
+        if (expectedPlaceholder != null && pending.get(event.roomId()) != expectedPlaceholder) {
+            return;
+        }
         if (shuttingDown || !isCurrentOffline(event)) {
             pending.remove(event.roomId());
             return;
         }
         pending.put(
                 event.roomId(),
-                new Pending(event, executeAt, null)
+                new Pending(
+                        expectedPlaceholder != null ? expectedPlaceholder.token() : new Object(),
+                        event,
+                        executeAt,
+                        null,
+                        failureCount
+                )
         );
     }
 
@@ -233,7 +300,9 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
     // =========================================
 
     private void onGraceExpired(
-            StudyRoomOwnerConnectionChangedEvent event
+            StudyRoomOwnerConnectionChangedEvent event,
+            Object token,
+            int previousFailures
     ) {
 
         // 실행 예정 작업이 여전히 유효한지 확인
@@ -242,6 +311,7 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             Pending current = pending.get(event.roomId());
 
             if (current == null
+                    || current.token() != token
                     || current.event().generation() != event.generation()
                     || !current.event().ownerId().equals(event.ownerId())) {
                 return;
@@ -275,6 +345,15 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
                     }
             );
 
+            if (previousFailures > 0) {
+                log.info(
+                        "Owner offline pause recovered after {} failures: roomId={}, generation={}",
+                        previousFailures,
+                        event.roomId(),
+                        event.generation()
+                );
+            }
+
             if (!executed) {
                 log.debug(
                         "Owner returned before offline pause: roomId={}, generation={}",
@@ -284,13 +363,30 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
             }
 
         } catch (RuntimeException ex) {
-
-            log.error(
-                    "Owner offline pause failed: roomId={}, generation={}",
-                    event.roomId(),
-                    event.generation(),
-                    ex
-            );
+            int failures = previousFailures + 1;
+            if (failures == 1) {
+                log.error(
+                        "Owner offline pause failed: roomId={}, generation={}",
+                        event.roomId(),
+                        event.generation(),
+                        ex
+                );
+            } else if (failures % FAILURE_LOG_SUMMARY_INTERVAL == 0) {
+                log.warn(
+                        "Owner offline pause still failing (attempts={}): roomId={}, generation={}, cause={}",
+                        failures,
+                        event.roomId(),
+                        event.generation(),
+                        ex.getMessage()
+                );
+            } else {
+                log.debug(
+                        "Owner offline pause retry failed (attempts={}): roomId={}, generation={}",
+                        failures,
+                        event.roomId(),
+                        event.generation()
+                );
+            }
 
             // DB 장애 시 방장이 여전히 오프라인이라면 재시도
             synchronized (this) {
@@ -299,7 +395,11 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
                         && !pending.containsKey(event.roomId())
                         && isCurrentOffline(event)) {
 
-                    schedule(event, retryDelay);
+                    if (scheduling) {
+                        retainUnscheduledLocked(event, clock.instant().plus(retryDelay), null, failures);
+                    } else {
+                        scheduleAt(event, clock.instant().plus(retryDelay), failures);
+                    }
                 }
             }
         }
@@ -329,7 +429,7 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
                     ? now
                     : current.executeAt();
 
-            scheduleAt(current.event(), target);
+            scheduleAt(current.event(), target, current.failureCount());
         }
     }
 
@@ -371,8 +471,10 @@ public class StudyRoomOwnerOfflineGraceCoordinator {
     }
 
     private record Pending(
+            Object token,
             StudyRoomOwnerConnectionChangedEvent event,
             Instant executeAt,
-            ScheduledFuture<?> future
+            ScheduledFuture<?> future,
+            int failureCount
     ) {}
 }

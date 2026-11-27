@@ -45,8 +45,14 @@ export function RoomPlaylist({ roomId, memberId, ownerId, state, autoPlayback, p
   useEffect(() => {
     const abort = new AbortController();
     lifetime.current = abort;
-    return () => { abort.abort(); lifetime.current = null; };
-  }, []);
+    return () => {
+      abort.abort();
+      lifetime.current = null;
+      locked.current = false;
+      setPending(false);
+      setTarget(null);
+    };
+  }, [connected]);
 
   const owner = memberId === ownerId;
   const snapshot = state.snapshot;

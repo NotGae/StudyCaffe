@@ -2,10 +2,9 @@ package com.notgae.backend.realtime.listener;
 
 import com.notgae.backend.realtime.event.StudyRoomOwnerConnectionChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomOwnerLookupFailedEvent;
+
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry.Transition;
-
-import com.notgae.backend.studyroom.domain.StudyRoom;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 
@@ -108,6 +107,19 @@ public class StudyRoomOwnerStompConnectionListener {
                                 transition.generation(),
                                 disconnectedAt
                         )
+                );
+                return;
+            }
+
+            if (transition.online()) {
+                // Registry는 이미 ONLINE과 새 generation을 반영했다.
+                // 기존 오프라인 유예/복구 작업은 stale generation 검사로 차단되므로
+                // CONNECTED 이벤트 전파를 중단하지 않고 경고만 남긴다.
+                log.warn(
+                        "Owner room lookup failed after connect: memberId={}, generation={}",
+                        memberId,
+                        transition.generation(),
+                        ex
                 );
                 return;
             }

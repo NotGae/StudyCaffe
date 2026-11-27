@@ -84,6 +84,15 @@ class HttpSessionWebSocketRevocationIntegrationTest {
     @TestConfiguration(proxyBeanMethods = false)
     static class Infrastructure {
         @Bean SessionController revocationSessionController() { return new SessionController(); }
+        @Bean @org.springframework.core.annotation.Order(0)
+        org.springframework.security.web.SecurityFilterChain revocationTestEndpoints(
+                org.springframework.security.config.annotation.web.builders.HttpSecurity http) throws Exception {
+            return http
+                    .securityMatcher("/__revocation/**")
+                    .csrf(csrf -> csrf.disable())
+                    .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                    .build();
+        }
         @Bean HandshakeGate handshakeGate() { return new HandshakeGate(); }
         @Bean FilterRegistrationBean<Filter> handshakeGateFilter(HandshakeGate gate) {
             var filter = new FilterRegistrationBean<Filter>((request, response, chain) -> {

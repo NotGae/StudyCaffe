@@ -43,9 +43,12 @@ public class StudyRoomOwnerLookupRetryCoordinator {
     private final Duration gracePeriod;
     private final Duration retryDelay;
 
+    private static final int FAILURE_LOG_SUMMARY_INTERVAL = 30;
+
     // ownerId -> 예약/미예약 복구 작업 (synchronized로 보호)
     private final Map<UUID, Pending> pending = new HashMap<>();
     private boolean shuttingDown = false;
+    private boolean scheduling = false;
 
     public StudyRoomOwnerLookupRetryCoordinator(
             StudyRoomOwnerConnectionRegistry registry,
@@ -95,7 +98,8 @@ public class StudyRoomOwnerLookupRetryCoordinator {
 
         scheduleLocked(
                 event,
-                event.disconnectedAt().plus(gracePeriod)
+                event.disconnectedAt().plus(gracePeriod),
+                0
         );
     }
 
@@ -131,18 +135,29 @@ public class StudyRoomOwnerLookupRetryCoordinator {
 
     private void scheduleLocked(
             StudyRoomOwnerLookupFailedEvent event,
-            Instant executeAt
+            Instant executeAt,
+            int previousFailures
     ) {
         if (shuttingDown) {
             pending.remove(event.ownerId());
             return;
         }
 
+        Object token = new Object();
+        Pending placeholder = new Pending(token, event, executeAt, null, previousFailures);
+        pending.put(event.ownerId(), placeholder);
+
+        boolean previousScheduling = scheduling;
+        scheduling = true;
         try {
             ScheduledFuture<?> future = taskScheduler.schedule(
-                    () -> execute(event),
+                    () -> execute(event, token, previousFailures),
                     executeAt
             );
+
+            if (pending.get(event.ownerId()) != placeholder) {
+                return;
+            }
 
             if (future == null) {
                 throw new IllegalStateException(
@@ -152,29 +167,77 @@ public class StudyRoomOwnerLookupRetryCoordinator {
 
             pending.put(
                     event.ownerId(),
-                    new Pending(event, executeAt, future)
+                    new Pending(token, event, executeAt, future, previousFailures)
             );
-        } catch (RuntimeException ex) {
-            if (shuttingDown || !isCurrentOffline(event)) {
-                pending.remove(event.ownerId());
-            } else {
-                pending.put(
+            if (previousFailures > 0) {
+                log.info(
+                        "Owner lookup recovery scheduling recovered after {} failures: ownerId={}, generation={}",
+                        previousFailures,
                         event.ownerId(),
-                        new Pending(event, executeAt, null)
+                        event.generation()
                 );
             }
+        } catch (RuntimeException ex) {
+            int failures = previousFailures + 1;
+            retainUnscheduledLocked(event, executeAt, placeholder, failures);
 
-            log.error(
-                    "Owner lookup recovery scheduling failed: ownerId={}, generation={}",
-                    event.ownerId(),
-                    event.generation(),
-                    ex
-            );
+            if (failures == 1) {
+                log.error(
+                        "Owner lookup recovery scheduling failed: ownerId={}, generation={}",
+                        event.ownerId(),
+                        event.generation(),
+                        ex
+                );
+            } else if (failures % FAILURE_LOG_SUMMARY_INTERVAL == 0) {
+                log.warn(
+                        "Owner lookup recovery scheduling still failing (attempts={}): ownerId={}, generation={}, cause={}",
+                        failures,
+                        event.ownerId(),
+                        event.generation(),
+                        ex.getMessage()
+                );
+            } else {
+                log.debug(
+                        "Owner lookup recovery scheduling retry failed (attempts={}): ownerId={}, generation={}",
+                        failures,
+                        event.ownerId(),
+                        event.generation()
+                );
+            }
+        } finally {
+            scheduling = previousScheduling;
         }
     }
 
+    private void retainUnscheduledLocked(
+            StudyRoomOwnerLookupFailedEvent event,
+            Instant executeAt,
+            Pending expectedPlaceholder,
+            int failureCount
+    ) {
+        if (expectedPlaceholder != null && pending.get(event.ownerId()) != expectedPlaceholder) {
+            return;
+        }
+        if (shuttingDown || !isCurrentOffline(event)) {
+            pending.remove(event.ownerId());
+            return;
+        }
+        pending.put(
+                event.ownerId(),
+                new Pending(
+                        expectedPlaceholder != null ? expectedPlaceholder.token() : new Object(),
+                        event,
+                        executeAt,
+                        null,
+                        failureCount
+                )
+        );
+    }
+
     private void execute(
-            StudyRoomOwnerLookupFailedEvent event
+            StudyRoomOwnerLookupFailedEvent event,
+            Object token,
+            int previousFailures
     ) {
         UUID ownerId = event.ownerId();
         long generation = event.generation();
@@ -183,6 +246,7 @@ public class StudyRoomOwnerLookupRetryCoordinator {
         synchronized (this) {
             Pending current = pending.get(ownerId);
             if (current == null
+                    || current.token() != token
                     || current.event().generation() != generation) {
                 return;
             }
@@ -190,6 +254,7 @@ public class StudyRoomOwnerLookupRetryCoordinator {
         }
 
         boolean retry = false;
+        int nextFailures = previousFailures;
 
         try {
             if (!isCurrentOffline(event)) {
@@ -215,13 +280,40 @@ public class StudyRoomOwnerLookupRetryCoordinator {
                     )
             );
 
+            if (previousFailures > 0) {
+                log.info(
+                        "Owner lookup recovery succeeded after {} failures: ownerId={}, generation={}",
+                        previousFailures,
+                        ownerId,
+                        generation
+                );
+            }
+
         } catch (RuntimeException ex) {
-            log.warn(
-                    "Owner lookup recovery failed: ownerId={}, generation={}",
-                    ownerId,
-                    generation,
-                    ex
-            );
+            nextFailures = previousFailures + 1;
+            if (nextFailures == 1) {
+                log.warn(
+                        "Owner lookup recovery failed: ownerId={}, generation={}",
+                        ownerId,
+                        generation,
+                        ex
+                );
+            } else if (nextFailures % FAILURE_LOG_SUMMARY_INTERVAL == 0) {
+                log.warn(
+                        "Owner lookup recovery still failing (attempts={}): ownerId={}, generation={}, cause={}",
+                        nextFailures,
+                        ownerId,
+                        generation,
+                        ex.getMessage()
+                );
+            } else {
+                log.debug(
+                        "Owner lookup recovery retry failed (attempts={}): ownerId={}, generation={}",
+                        nextFailures,
+                        ownerId,
+                        generation
+                );
+            }
 
             retry = isCurrentOffline(event);
         }
@@ -231,10 +323,20 @@ public class StudyRoomOwnerLookupRetryCoordinator {
                 if (!shuttingDown
                         && !pending.containsKey(ownerId)
                         && isCurrentOffline(event)) {
-                    scheduleLocked(
-                            event,
-                            clock.instant().plus(retryDelay)
-                    );
+                    if (scheduling) {
+                        retainUnscheduledLocked(
+                                event,
+                                clock.instant().plus(retryDelay),
+                                null,
+                                nextFailures
+                        );
+                    } else {
+                        scheduleLocked(
+                                event,
+                                clock.instant().plus(retryDelay),
+                                nextFailures
+                        );
+                    }
                 }
             }
         }
@@ -264,7 +366,7 @@ public class StudyRoomOwnerLookupRetryCoordinator {
                     ? now
                     : current.executeAt();
 
-            scheduleLocked(current.event(), target);
+            scheduleLocked(current.event(), target, current.failureCount());
         }
     }
 
@@ -293,8 +395,10 @@ public class StudyRoomOwnerLookupRetryCoordinator {
     }
 
     private record Pending(
+            Object token,
             StudyRoomOwnerLookupFailedEvent event,
             Instant executeAt,
-            ScheduledFuture<?> future
+            ScheduledFuture<?> future,
+            int failureCount
     ) {}
 }

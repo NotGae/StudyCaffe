@@ -117,6 +117,17 @@ class StudyRoomModerationStompIntegrationTest {
         TestSessionController moderationTestSessionController() {
             return new TestSessionController();
         }
+
+        @Bean
+        @org.springframework.core.annotation.Order(0)
+        org.springframework.security.web.SecurityFilterChain moderationTestSessionEndpoints(
+                org.springframework.security.config.annotation.web.builders.HttpSecurity http) throws Exception {
+            return http
+                    .securityMatcher("/__test/**")
+                    .csrf(csrf -> csrf.disable())
+                    .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                    .build();
+        }
     }
 
     /** 테스트에서만 사용. 실제 운영 Controller에 추가 금지. */

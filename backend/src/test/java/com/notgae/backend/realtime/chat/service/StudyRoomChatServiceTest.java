@@ -58,7 +58,7 @@ class StudyRoomChatServiceTest {
         when(memberRepository.findByIdForUpdate(memberId))
                 .thenReturn(Optional.of(member));
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        when(roomRepository.findByIdForShare(ROOM_ID))
                 .thenReturn(Optional.of(room));
 
         when(room.getStatus())
@@ -145,7 +145,7 @@ class StudyRoomChatServiceTest {
         when(memberRepository.findByIdForUpdate(memberId))
                 .thenReturn(Optional.of(member));
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        when(roomRepository.findByIdForShare(ROOM_ID))
                 .thenReturn(Optional.of(room));
 
         when(room.getStatus())
@@ -176,7 +176,7 @@ class StudyRoomChatServiceTest {
         when(memberRepository.findByIdForUpdate(memberId))
                 .thenReturn(Optional.of(member));
 
-        when(roomRepository.findByIdForUpdate(ROOM_ID))
+        when(roomRepository.findByIdForShare(ROOM_ID))
                 .thenReturn(Optional.of(room));
 
         when(room.getStatus())
