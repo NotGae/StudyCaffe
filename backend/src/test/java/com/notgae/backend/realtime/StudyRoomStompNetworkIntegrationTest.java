@@ -147,6 +147,17 @@ class StudyRoomStompNetworkIntegrationTest {
         TestSessionController testSessionController() {
             return new TestSessionController();
         }
+
+        @Bean
+        @org.springframework.core.annotation.Order(0)
+        org.springframework.security.web.SecurityFilterChain testSessionEndpoints(
+                org.springframework.security.config.annotation.web.builders.HttpSecurity http) throws Exception {
+            return http
+                    .securityMatcher("/__test/**")
+                    .csrf(csrf -> csrf.disable())
+                    .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                    .build();
+        }
     }
 
     /**

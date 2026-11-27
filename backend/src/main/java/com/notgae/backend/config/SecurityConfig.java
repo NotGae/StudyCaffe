@@ -2,6 +2,7 @@ package com.notgae.backend.config;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -20,8 +21,11 @@ public class SecurityConfig {
     private final CustomOAuth2UserService customOAuth2UserService;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            @Value("${springdoc.swagger-ui.enabled:true}") boolean swaggerUiEnabled,
+            @Value("${springdoc.api-docs.enabled:true}") boolean apiDocsEnabled
+    ) throws Exception {
 
         http
                 .csrf(csrf -> csrf.spa())
@@ -54,10 +58,20 @@ public class SecurityConfig {
                         ).permitAll()
 
                         .requestMatchers(
+                                "/swagger-ui",
                                 "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/v3/api-docs/**"
-                        ).permitAll()
+                                "/swagger-ui.html"
+                        ).access((authentication, context) ->
+                                new org.springframework.security.authorization.AuthorizationDecision(swaggerUiEnabled)
+                        )
+
+                        .requestMatchers(
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml"
+                        ).access((authentication, context) ->
+                                new org.springframework.security.authorization.AuthorizationDecision(apiDocsEnabled)
+                        )
 
                         .requestMatchers("/api/study-rooms/**")
                         .authenticated()
@@ -65,8 +79,8 @@ public class SecurityConfig {
                         // 나머지 API 로그인 필요
                         .requestMatchers("/api/**").authenticated()
 
-                        // 그 외
-                        .anyRequest().permitAll()
+                        // 명시적으로 허용·인증된 경로 외에는 기본 차단
+                        .anyRequest().denyAll()
                 )
 
                 .oauth2Login(oauth -> oauth

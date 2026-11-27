@@ -51,6 +51,9 @@ class JoinLimiterRedisMemoryIntegrationTest {
     @DynamicPropertySource static void redisProperties(DynamicPropertyRegistry p){p.add("spring.data.redis.host",redisContainer::getHost);p.add("spring.data.redis.port",()->redisContainer.getMappedPort(6379));}
     @TestConfiguration(proxyBeanMethods=false) static class Infrastructure {
         @Bean StudyRoomPlaylistHttpIntegrationTest.TestSessionController memorySessionController(){return new StudyRoomPlaylistHttpIntegrationTest.TestSessionController();}
+        @Bean @org.springframework.core.annotation.Order(0) org.springframework.security.web.SecurityFilterChain memoryTestSessionEndpoints(org.springframework.security.config.annotation.web.builders.HttpSecurity http) throws Exception {
+            return http.securityMatcher("/__test/**").csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth.anyRequest().permitAll()).build();
+        }
     }
     @Autowired MemberRepository members;
     @Autowired StudyRoomService rooms;

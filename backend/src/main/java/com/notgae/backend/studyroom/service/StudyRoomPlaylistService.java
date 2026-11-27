@@ -238,21 +238,7 @@ public class StudyRoomPlaylistService {
             );
         }
 
-        // PostgreSQL deferrable UNIQUE 제약 사용.
-        // 같은 트랜잭션 안에서 모든 sort_order 변경 후 검사.
-        jdbcTemplate.execute(
-                "SET CONSTRAINTS uk_room_playlist_sort_order DEFERRED"
-        );
-
-        for (int index = 0; index < requestedIds.size(); index++) {
-
-            Long itemId = requestedIds.get(index);
-
-            byId.get(itemId).changeSortOrder(index);
-        }
-
-        playlistRepository.flush();
-
+        // PLAYING 항목의 위치 변경은 DB 변경·flush 이전에 차단한다.
         for (int index = 0; index < current.size(); index++) {
 
             StudyRoomPlaylistItem item = current.get(index);
@@ -270,6 +256,21 @@ public class StudyRoomPlaylistService {
                 );
             }
         }
+
+        // PostgreSQL deferrable UNIQUE 제약 사용.
+        // 같은 트랜잭션 안에서 모든 sort_order 변경 후 검사.
+        jdbcTemplate.execute(
+                "SET CONSTRAINTS uk_room_playlist_sort_order DEFERRED"
+        );
+
+        for (int index = 0; index < requestedIds.size(); index++) {
+
+            Long itemId = requestedIds.get(index);
+
+            byId.get(itemId).changeSortOrder(index);
+        }
+
+        playlistRepository.flush();
 
         // 이 시점에서 최종 유일성 확인
         jdbcTemplate.execute(
