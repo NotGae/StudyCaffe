@@ -5,9 +5,11 @@ import com.notgae.backend.global.exception.ErrorCode;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.chat.domain.StudyRoomChatMessage;
+import com.notgae.backend.realtime.chat.dto.StudyRoomChatHistoryResponse;
 import com.notgae.backend.realtime.chat.dto.StudyRoomChatMessageResponse;
 import com.notgae.backend.realtime.chat.event.StudyRoomChatSentEvent;
 import com.notgae.backend.realtime.chat.repository.StudyRoomChatMessageRepository;
+import com.notgae.backend.realtime.security.StudyRoomAuthorizationService;
 import com.notgae.backend.studyroom.domain.StudyRoom;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
@@ -15,20 +17,28 @@ import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class StudyRoomChatService {
 
+    private static final int MAX_HISTORY_SIZE = 50;
+
     private final MemberRepository memberRepository;
     private final StudyRoomRepository roomRepository;
     private final StudyRoomMemberRepository roomMemberRepository;
     private final StudyRoomChatMessageRepository chatRepository;
+    private final StudyRoomAuthorizationService authorizationService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
@@ -110,5 +120,40 @@ public class StudyRoomChatService {
                         response
                 )
         );
+    }
+
+    @Transactional(readOnly = true)
+    public StudyRoomChatHistoryResponse getHistory(
+            Long roomId,
+            UUID memberId,
+            Long cursor,
+            int size
+    ) {
+        if (size < 1 || size > MAX_HISTORY_SIZE) {
+            throw new IllegalArgumentException("조회 개수는 1~50이어야 합니다.");
+        }
+        if (cursor != null && cursor <= 0) {
+            throw new IllegalArgumentException("커서는 양수여야 합니다.");
+        }
+
+        authorizationService.verifyMembership(memberId, roomId);
+
+        Pageable pageable = PageRequest.of(0, size + 1);
+        List<StudyRoomChatMessage> fetched = (cursor == null)
+                ? chatRepository.findLatestByRoomId(roomId, pageable)
+                : chatRepository.findBeforeCursor(roomId, cursor, pageable);
+
+        boolean hasNext = fetched.size() > size;
+        int resultSize = Math.min(size, fetched.size());
+        List<StudyRoomChatMessage> selected = new ArrayList<>(fetched.subList(0, resultSize));
+
+        Long nextCursor = hasNext ? selected.get(selected.size() - 1).getId() : null;
+        Collections.reverse(selected);
+
+        List<StudyRoomChatMessageResponse> messages = selected.stream()
+                .map(StudyRoomChatMessageResponse::from)
+                .toList();
+
+        return new StudyRoomChatHistoryResponse(messages, nextCursor, hasNext);
     }
 }

@@ -4,7 +4,7 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.chat.dto.StudyRoomChatMessageResponse;
-import com.notgae.backend.realtime.chat.service.StudyRoomChatQueryService;
+import com.notgae.backend.realtime.chat.service.StudyRoomChatService;
 import com.notgae.backend.realtime.chat.service.StudyRoomChatService;
 import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
 import com.notgae.backend.studyroom.service.StudyRoomService;
@@ -76,7 +76,7 @@ class StudyRoomChatHistoryIntegrationTest {
     StudyRoomChatService chatService;
 
     @Autowired
-    StudyRoomChatQueryService queryService;
+    StudyRoomChatService queryService;
 
     @Test
     void history_cursorPaginationAndMembership() {

@@ -2,6 +2,7 @@ package com.notgae.backend.studyroom.controller;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.studyroom.dto.*;
+import com.notgae.backend.studyroom.service.StudyRoomMemberQueryService;
 import com.notgae.backend.studyroom.service.StudyRoomService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +36,7 @@ import java.util.UUID;
 public class StudyRoomController {
 
     private final StudyRoomService studyRoomService;
+    private final StudyRoomMemberQueryService memberQueryService;
 
     // ============================
     // 스터디룸 생성
@@ -235,5 +237,16 @@ public class StudyRoomController {
         );
 
         return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "스터디룸 참여자 목록 조회")
+    @GetMapping("/{roomId}/members")
+    public ResponseEntity<StudyRoomMembersResponse> getMembers(
+            @AuthenticationPrincipal CustomOAuth2User authentication,
+            @PathVariable Long roomId
+    ) {
+        return ResponseEntity.ok(
+                memberQueryService.getMembers(roomId, authentication.getMemberId())
+        );
     }
 }

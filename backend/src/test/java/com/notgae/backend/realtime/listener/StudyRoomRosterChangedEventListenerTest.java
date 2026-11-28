@@ -1,6 +1,7 @@
 package com.notgae.backend.realtime.listener;
 
 import com.notgae.backend.realtime.event.StudyRoomRosterChangedEvent;
+import com.notgae.backend.realtime.session.WebSocketSessionRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -14,14 +15,15 @@ import static org.mockito.Mockito.verify;
 class StudyRoomRosterChangedEventListenerTest {
 
     @Mock SimpMessagingTemplate messagingTemplate;
-    @InjectMocks StudyRoomRosterChangedEventListener listener;
+    @Mock WebSocketSessionRegistry sessionRegistry;
+    @InjectMocks StudyRoomRealtimeEventListener listener;
 
     @Test
     void sendsRosterChangedNotification() {
         listener.onRosterChanged(new StudyRoomRosterChangedEvent(3L));
         verify(messagingTemplate).convertAndSend(
                 "/topic/rooms/3/members",
-                new StudyRoomRosterChangedEventListener.RosterChangedMessage(
+                new StudyRoomRealtimeEventListener.RosterChangedMessage(
                         3L, "ROSTER_CHANGED"
                 )
         );

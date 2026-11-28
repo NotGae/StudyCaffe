@@ -6,6 +6,7 @@ import com.notgae.backend.config.SecurityConfig;
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.global.exception.ErrorCode;
 import com.notgae.backend.global.exception.GlobalExceptionHandler;
+import com.notgae.backend.studyroom.service.StudyRoomMemberQueryService;
 import com.notgae.backend.studyroom.service.StudyRoomService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,9 @@ class StudyRoomControllerExceptionTest {
 
     @MockitoBean
     StudyRoomService studyRoomService;
+
+    @MockitoBean
+    StudyRoomMemberQueryService memberQueryService;
 
     @MockitoBean
     CustomOAuth2UserService customOAuth2UserService;

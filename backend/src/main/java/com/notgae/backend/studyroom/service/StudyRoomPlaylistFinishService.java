@@ -100,8 +100,7 @@ public class StudyRoomPlaylistFinishService {
                         room,
                         item,
                         StudyRoomQueueFinalStatus.COMPLETED,
-                        now,
-                        null
+                        now
                 )
         );
     }
@@ -149,133 +148,19 @@ public class StudyRoomPlaylistFinishService {
                 room,
                 item,
                 StudyRoomQueueFinalStatus.SKIPPED,
-                Instant.now(clock),
-                null
+                Instant.now(clock)
         );
     }
 
     // =========================================
-    // 3. 현재 재생 영상의 서버 검증 실패
-    //
-    // 내부 서비스 전용
-    // 브라우저 onError 만으로 호출하면 안 됨
-    // =========================================
-
-    @Transactional
-    public Optional<FinishResult> failCurrent(
-            Long roomId,
-            long expectedRevision,
-            String failureReason
-    ) {
-        validateInput(roomId, expectedRevision);
-        validateFailureReason(failureReason);
-
-        StudyRoom room = getLockedRoom(roomId);
-
-        if (room.playbackRevision() != expectedRevision) {
-            return Optional.empty();
-        }
-
-        StudyRoomPlaylistItem item = room.getPlaybackItem();
-
-        if (item == null
-                || item.getQueueStatus() != StudyRoomQueueStatus.PLAYING) {
-            return Optional.empty();
-        }
-
-        Instant now = Instant.now(clock);
-
-        if (!isCurrentPlayback(room, item, now)) {
-            return Optional.empty();
-        }
-
-        return Optional.of(
-                finishCurrent(
-                        room,
-                        item,
-                        StudyRoomQueueFinalStatus.FAILED,
-                        now,
-                        failureReason
-                )
-        );
-    }
-
-    // =========================================
-    // 4. 아직 재생 전인 QUEUED 영상 실패
-    // =========================================
-
-    @Transactional
-    public FinishResult failQueued(
-            Long roomId,
-            Long itemId,
-            String failureReason
-    ) {
-        Objects.requireNonNull(roomId);
-        Objects.requireNonNull(itemId);
-        validateFailureReason(failureReason);
-
-        StudyRoom room = getLockedRoom(roomId);
-
-        StudyRoomPlaylistItem item =
-                playlistRepository.findByIdAndRoom_Id(
-                        itemId,
-                        roomId
-                ).orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "대기열 영상을 찾을 수 없습니다."
-                        )
-                );
-
-        if (item.getQueueStatus() != StudyRoomQueueStatus.QUEUED) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "대기 중인 영상만 처리할 수 있습니다."
-            );
-        }
-
-        if (room.getPlaybackItem() != null
-                && Objects.equals(
-                room.getPlaybackItem().getId(),
-                itemId
-        )) {
-            throw new IllegalStateException(
-                    "현재 재생 대상으로 선택된 영상을 QUEUED 실패 처리할 수 없습니다."
-            );
-        }
-
-        Instant now = Instant.now(clock);
-
-        StudyRoomPlaylistHistory history =
-                StudyRoomPlaylistHistory.failed(
-                        item,
-                        now,
-                        failureReason
-                );
-
-        historyRepository.saveAndFlush(history);
-
-        // 현재 재생 상태는 변경되지 않으므로
-        // PLAYBACK_CHANGED는 발행하지 않는다.
-        deleteArchivedItemAndNotify(roomId, item);
-
-        return new FinishResult(
-                itemId,
-                StudyRoomQueueFinalStatus.FAILED,
-                room.playbackRevision()
-        );
-    }
-
-    // =========================================
-    // 5. 실제 현재 영상 종료 처리
+    // 3. 실제 현재 영상 종료 처리
     // =========================================
 
     private FinishResult finishCurrent(
             StudyRoom room,
             StudyRoomPlaylistItem item,
             StudyRoomQueueFinalStatus finalStatus,
-            Instant finishedAt,
-            String failureReason
+            Instant finishedAt
     ) {
         Long roomId = room.getId();
         Long itemId = item.getId();
@@ -297,12 +182,7 @@ public class StudyRoomPlaylistFinishService {
 
             case CANCELLED -> throw new IllegalArgumentException("Cancellation requires room closure");
 
-            case FAILED ->
-                    StudyRoomPlaylistHistory.failed(
-                            item,
-                            finishedAt,
-                            failureReason
-                    );
+            case FAILED -> throw new IllegalArgumentException("Failed status is not supported");
         };
 
         historyRepository.saveAndFlush(history);
@@ -423,17 +303,6 @@ public class StudyRoomPlaylistFinishService {
                 snapshot.videoId(),
                 item.getVideoId()
         );
-    }
-
-    private void validateFailureReason(String failureReason) {
-
-        if (failureReason == null
-                || failureReason.isBlank()
-                || failureReason.length() > 500) {
-            throw new IllegalArgumentException(
-                    "실패 사유는 1~500자여야 합니다."
-            );
-        }
     }
 
     /**

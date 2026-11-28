@@ -4,8 +4,7 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 
-import com.notgae.backend.realtime.listener.StudyRoomPlaybackChangedEventListener;
-import com.notgae.backend.realtime.listener.StudyRoomPlaylistEventListener;
+import com.notgae.backend.realtime.listener.StudyRoomRealtimeEventListener;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.studyroom.domain.*;
 import com.notgae.backend.studyroom.dto.StudyRoomAutoPlaybackResponse;
@@ -1155,7 +1154,7 @@ class StudyRoomQueueInteropIntegrationTest {
             verify(messagingTemplate, times(1))
                     .convertAndSend(
                             "/topic/rooms/" + roomId + "/playback",
-                            new StudyRoomPlaybackChangedEventListener
+                            new StudyRoomRealtimeEventListener
                                     .PlaybackChangedMessage(
                                     roomId,
                                     "PLAYBACK_CHANGED",
@@ -1166,7 +1165,7 @@ class StudyRoomQueueInteropIntegrationTest {
             verify(messagingTemplate, times(1))
                     .convertAndSend(
                             "/topic/rooms/" + roomId + "/playlist",
-                            new StudyRoomPlaylistEventListener
+                            new StudyRoomRealtimeEventListener
                                     .PlaylistChangedMessage(
                                     roomId,
                                     "PLAYLIST_CHANGED"
@@ -1283,7 +1282,7 @@ class StudyRoomQueueInteropIntegrationTest {
             verify(messagingTemplate, times(1))
                     .convertAndSend(
                             "/topic/rooms/" + roomId + "/playback",
-                            new StudyRoomPlaybackChangedEventListener
+                            new StudyRoomRealtimeEventListener
                                     .PlaybackChangedMessage(
                                     roomId,
                                     "PLAYBACK_CHANGED",
@@ -1294,7 +1293,7 @@ class StudyRoomQueueInteropIntegrationTest {
             verify(messagingTemplate, times(1))
                     .convertAndSend(
                             "/topic/rooms/" + roomId + "/playlist",
-                            new StudyRoomPlaylistEventListener
+                            new StudyRoomRealtimeEventListener
                                     .PlaylistChangedMessage(
                                     roomId,
                                     "PLAYLIST_CHANGED"
