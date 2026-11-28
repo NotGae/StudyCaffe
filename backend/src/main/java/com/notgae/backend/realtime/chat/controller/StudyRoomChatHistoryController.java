@@ -2,7 +2,7 @@ package com.notgae.backend.realtime.chat.controller;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.realtime.chat.dto.StudyRoomChatHistoryResponse;
-import com.notgae.backend.realtime.chat.service.StudyRoomChatQueryService;
+import com.notgae.backend.realtime.chat.service.StudyRoomChatService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class StudyRoomChatHistoryController {
 
-    private final StudyRoomChatQueryService chatQueryService;
+    private final StudyRoomChatService chatService;
 
     @Operation(summary = "스터디룸 채팅 기록 커서 조회")
     @GetMapping("/{roomId}/chat-messages")
@@ -54,7 +54,7 @@ public class StudyRoomChatHistoryController {
     ) {
 
         StudyRoomChatHistoryResponse response =
-                chatQueryService.getHistory(
+                chatService.getHistory(
                         roomId,
                         principal.getMemberId(),
                         cursor,

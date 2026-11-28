@@ -96,7 +96,7 @@ class StudyRoomAutoPlaybackSettingsEventListenerIntegrationTest {
     @Autowired StudyRoomOwnerOfflineTxService ownerOfflineTxService;
     @Autowired StudyRoomOwnerConnectionRegistry registry;
     @Autowired TransactionTemplate transactionTemplate;
-    @Autowired StudyRoomAutoPlaybackSettingsEventListener settingsEventListener;
+    @Autowired StudyRoomRealtimeEventListener settingsEventListener;
 
     @MockitoBean SimpMessagingTemplate messagingTemplate;
     @MockitoBean RoomJoinAttemptLimiter joinAttemptLimiter;
@@ -167,7 +167,7 @@ class StudyRoomAutoPlaybackSettingsEventListenerIntegrationTest {
         assertThat(started).isNotNull();
         verify(messagingTemplate, times(1)).convertAndSend(
                 eq(autoPlaybackTopic()),
-                eq(new StudyRoomAutoPlaybackSettingsEventListener.SettingsChangedMessage(
+                eq(new StudyRoomRealtimeEventListener.SettingsChangedMessage(
                         roomId,
                         "AUTO_PLAYBACK_SETTINGS_CHANGED"
                 ))
@@ -192,7 +192,7 @@ class StudyRoomAutoPlaybackSettingsEventListenerIntegrationTest {
         // 2. auto-playback 알림은 1회만 시도(중복 발행/자동 재시도 없음) 및 WARN 로그 기록(TransactionSynchronization ERROR 없음)
         verify(messagingTemplate, times(1)).convertAndSend(
                 eq(autoPlaybackTopic()),
-                eq(new StudyRoomAutoPlaybackSettingsEventListener.SettingsChangedMessage(
+                eq(new StudyRoomRealtimeEventListener.SettingsChangedMessage(
                         roomId,
                         "AUTO_PLAYBACK_SETTINGS_CHANGED"
                 ))
@@ -204,7 +204,7 @@ class StudyRoomAutoPlaybackSettingsEventListenerIntegrationTest {
         // 3. 동일 트랜잭션의 다른 AFTER_COMMIT 이벤트(PLAYBACK_CHANGED)도 정상 발행
         verify(messagingTemplate, times(1)).convertAndSend(
                 eq(playbackTopic()),
-                eq(new StudyRoomPlaybackChangedEventListener.PlaybackChangedMessage(
+                eq(new StudyRoomRealtimeEventListener.PlaybackChangedMessage(
                         roomId,
                         "PLAYBACK_CHANGED",
                         started.revision()
@@ -253,7 +253,7 @@ class StudyRoomAutoPlaybackSettingsEventListenerIntegrationTest {
         verify(messagingTemplate, times(1)).convertAndSend(eq(autoPlaybackTopic()), any(Object.class));
         verify(messagingTemplate, times(1)).convertAndSend(
                 eq(playbackTopic()),
-                eq(new StudyRoomPlaybackChangedEventListener.PlaybackChangedMessage(
+                eq(new StudyRoomRealtimeEventListener.PlaybackChangedMessage(
                         roomId,
                         "PLAYBACK_CHANGED",
                         started.revision() + 1

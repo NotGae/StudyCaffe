@@ -38,11 +38,6 @@ public interface StudyRoomMemberRepository
             UUID memberId
     );
 
-    long deleteByRoomIdAndMemberId(
-            Long roomId,
-            UUID memberId
-    );
-
     Optional<StudyRoomMember> findByMemberId(UUID memberId);
 
     @EntityGraph(attributePaths = {"member"})

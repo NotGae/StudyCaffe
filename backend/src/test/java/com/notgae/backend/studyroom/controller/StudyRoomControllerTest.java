@@ -4,6 +4,7 @@ import com.notgae.backend.auth.oauth2.CustomOAuth2UserService;
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.config.SecurityConfig;
 import com.notgae.backend.studyroom.dto.MyStudyRoomResponse;
+import com.notgae.backend.studyroom.service.StudyRoomMemberQueryService;
 import com.notgae.backend.studyroom.service.StudyRoomService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,9 @@ class StudyRoomControllerTest {
 
     @MockitoBean
     StudyRoomService studyRoomService;
+
+    @MockitoBean
+    StudyRoomMemberQueryService memberQueryService;
 
     @MockitoBean
     CustomOAuth2UserService customOAuth2UserService;

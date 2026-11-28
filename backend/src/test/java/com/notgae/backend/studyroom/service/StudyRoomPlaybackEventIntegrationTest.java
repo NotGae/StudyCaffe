@@ -4,8 +4,8 @@ import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 
-import com.notgae.backend.realtime.listener.StudyRoomPlaybackChangedEventListener;
-import com.notgae.backend.realtime.listener.StudyRoomPlaylistEventListener;
+import com.notgae.backend.realtime.listener.StudyRoomRealtimeEventListener;
+import com.notgae.backend.realtime.listener.StudyRoomRealtimeEventListener;
 import com.notgae.backend.studyroom.domain.StudyRoomPlaybackStatus;
 import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
 import com.notgae.backend.studyroom.domain.StudyRoomQueueFinalStatus;
@@ -225,7 +225,7 @@ class StudyRoomPlaybackEventIntegrationTest {
                 .convertAndSend(
                         eq(playbackTopic()),
                         eq(
-                                new StudyRoomPlaybackChangedEventListener
+                                new StudyRoomRealtimeEventListener
                                         .PlaybackChangedMessage(
                                         roomId,
                                         "PLAYBACK_CHANGED",
@@ -371,7 +371,7 @@ class StudyRoomPlaybackEventIntegrationTest {
                 .convertAndSend(
                         eq("/topic/rooms/" + roomId + "/playlist"),
                         any(
-                                StudyRoomPlaylistEventListener
+                                StudyRoomRealtimeEventListener
                                         .PlaylistChangedMessage.class
                         )
                 );
@@ -413,7 +413,7 @@ class StudyRoomPlaybackEventIntegrationTest {
 
         verify(messagingTemplate).convertAndSend(
                 eq("/topic/rooms/" + roomId + "/watch-settings"),
-                eq(new StudyRoomPlaylistEventListener.WatchSettingsChangedMessage(
+                eq(new StudyRoomRealtimeEventListener.WatchSettingsChangedMessage(
                         roomId, "WATCH_SETTINGS_CHANGED", false))
         );
     }
@@ -520,7 +520,7 @@ class StudyRoomPlaybackEventIntegrationTest {
         }
         assertPlaybackBroadcast(closed.playbackRevision());
         verify(messagingTemplate).convertAndSend("/topic/rooms/" + roomId + "/playlist",
-                new StudyRoomPlaylistEventListener.PlaylistChangedMessage(roomId, "PLAYLIST_CHANGED"));
+                new StudyRoomRealtimeEventListener.PlaylistChangedMessage(roomId, "PLAYLIST_CHANGED"));
 
         clearInvocations(messagingTemplate);
         assertThatThrownBy(() -> roomService.close(roomId, ownerId))

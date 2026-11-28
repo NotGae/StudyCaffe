@@ -38,7 +38,7 @@ class StudyRoomChatQueryServiceTest {
     StudyRoomAuthorizationService authorizationService;
 
     @InjectMocks
-    StudyRoomChatQueryService service;
+    StudyRoomChatService service;
 
     private StudyRoomChatMessage message(long id) {
 
