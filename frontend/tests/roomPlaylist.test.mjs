@@ -41,6 +41,8 @@ test('playlist parses authoritative snapshots and rejects unsafe identity, wrong
 
 test('URL guard rejects fake hosts, credentials and non-HTTPS; final video parsing remains server-side', () => {
   assert.equal(youtubeUrl(' https://youtu.be/dQw4w9WgXcQ '),'https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(youtubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123'),'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123');
+  assert.throws(() => youtubeUrl('https://youtube.com/playlist?list=RD1rIOBu1WsEI&playnext=1'), /재생목록이 아닌 단일 YouTube 영상 링크/);
   for (const url of ['https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ','https://evil.test/youtube.com','http://youtube.com/watch?v=x','javascript:alert(1)','https://user@youtube.com/watch?v=x','https://youtube.com:444/watch?v=x']) assert.throws(() => youtubeUrl(url));
 });
 

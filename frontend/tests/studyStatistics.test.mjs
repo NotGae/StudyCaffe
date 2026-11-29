@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchStudyStatistics, formatStudyDuration } from '../src/services/studyStatistics.ts';
+import { computeStudyStreak, dailyGoalProgress, fetchStudyStatistics, formatStudyDuration, heatmapLevel } from '../src/services/studyStatistics.ts';
 const response = {
   startDate: '2026-10-12', endDate: '2026-10-18', totalStudySeconds: 9000,
   dailyStudyTimes: [1800, 0, 3600, 1800, 1800, 0, 0].map((studySeconds, i) => ({ date: `2026-10-${12 + i}`, studySeconds })),
@@ -46,4 +46,25 @@ test('duration handles zero, partial minutes and multi-day totals', () => {
   assert.equal(formatStudyDuration(3599), '59분');
   assert.equal(formatStudyDuration(9000), '2시간 30분');
   assert.equal(formatStudyDuration(90061), '25시간 1분');
+});
+
+test('streak, heatmap level, and daily goal progress compute accurately', () => {
+  const days = [
+    { date: '2026-11-25', studySeconds: 3600 },
+    { date: '2026-11-26', studySeconds: 0 },
+    { date: '2026-11-27', studySeconds: 1800 },
+    { date: '2026-11-28', studySeconds: 3600 },
+    { date: '2026-11-29', studySeconds: 0 },
+  ];
+  assert.deepEqual(computeStudyStreak(days, '2026-11-29'), { currentStreak: 2, longestStreak: 2, activeDays: 3 });
+  assert.deepEqual(computeStudyStreak([...days.slice(0, 4), { date: '2026-11-29', studySeconds: 600 }], '2026-11-29'), { currentStreak: 3, longestStreak: 3, activeDays: 4 });
+
+  assert.equal(heatmapLevel(0, 7200), 0);
+  assert.equal(heatmapLevel(600, 7200), 1);
+  assert.equal(heatmapLevel(1800, 7200), 2);
+  assert.equal(heatmapLevel(3600, 7200), 3);
+  assert.equal(heatmapLevel(7200, 7200), 4);
+
+  assert.deepEqual(dailyGoalProgress(3600, 120), { goalSeconds: 7200, percent: 50, achieved: false, remainingSeconds: 3600 });
+  assert.deepEqual(dailyGoalProgress(9000, 120), { goalSeconds: 7200, percent: 100, achieved: true, remainingSeconds: 0 });
 });

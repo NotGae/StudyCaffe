@@ -2,8 +2,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createStudySessionSync } from "./studySessionSync";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../services/api";
-import { fetchStudyStatistics, formatStudyDuration } from "../../services/studyStatistics";
+import { computeStudyStreak, dailyGoalProgress, fetchStudyStatistics, formatStudyDuration, heatmapLevel } from "../../services/studyStatistics";
 import type { StudyRange, StudySessionStatisticsResponse } from "../../services/studyStatistics";
+
+const GOAL_STORAGE_KEY = "studycaffe:daily-goal-min";
+const GOAL_PRESETS = [60, 120, 180, 240, 360];
+function loadGoalMinutes(): number {
+  try {
+    const raw = Number(window.localStorage.getItem(GOAL_STORAGE_KEY));
+    if (GOAL_PRESETS.includes(raw)) return raw;
+  } catch { /* ignore */ }
+  return 120;
+}
+function todayKstDate(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+}
 const ranges: { value: StudyRange; label: string }[] = [
   { value: "today", label: "오늘" }, { value: "week", label: "이번 주" }, { value: "month", label: "이번 달" },
 ];
@@ -82,10 +95,65 @@ function StatisticsResult({ range, studying, revision }: { range: StudyRange; st
   </div></div>;
 }
 function StatisticsChart({ data }: { data: StudySessionStatisticsResponse }) {
+  const [goalMin, setGoalMin] = useState<number>(loadGoalMinutes);
   const maximum = Math.max(1, ...data.dailyStudyTimes.map(day => day.studySeconds));
+  const todayStr = todayKstDate();
+  const todayEntry = data.dailyStudyTimes.find(d => d.date === todayStr) ?? data.dailyStudyTimes[data.dailyStudyTimes.length - 1];
+  const goal = dailyGoalProgress(todayEntry?.studySeconds ?? 0, goalMin);
+  const streak = computeStudyStreak(data.dailyStudyTimes, todayStr);
+
+  function changeGoal(minutes: number) {
+    setGoalMin(minutes);
+    try { window.localStorage.setItem(GOAL_STORAGE_KEY, String(minutes)); } catch { /* ignore */ }
+  }
+
   return <>
     <p className="mb-1">{data.startDate} ~ {data.endDate}</p>
     <p className="h2 mb-3">{formatStudyDuration(data.totalStudySeconds)} <span className="small fs-6 text-body-secondary">({data.totalStudySeconds.toLocaleString("ko-KR")}초)</span></p>
+
+    <div className="study-achievement-grid mb-4">
+      <div className="study-goal-card">
+        <div className="study-goal-header">
+          <span>오늘의 목표 ({goalMin / 60}시간)</span>
+          <div className="timer-mode-switch" role="group" aria-label="일일 공부 목표 시간">
+            {GOAL_PRESETS.map(min => (
+              <button key={min} type="button" aria-pressed={goalMin === min} onClick={() => changeGoal(min)}>{min / 60}h</button>
+            ))}
+          </div>
+        </div>
+        <div className="study-goal-bar" aria-hidden="true"><span style={{ width: `${goal.percent}%` }} /></div>
+        <p className="study-goal-caption">
+          {goal.achieved
+            ? `목표 달성! (${goal.percent}%)`
+            : `${goal.percent}% 달성 · 목표까지 ${formatStudyDuration(goal.remainingSeconds)} 남음`}
+        </p>
+      </div>
+      <div className="study-streak-card">
+        <div className="study-streak-value">{streak.currentStreak}일</div>
+        <div className="study-streak-label">연속 공부 · 기간 내 {streak.activeDays}일 참여{streak.longestStreak > streak.currentStreak ? ` (최장 ${streak.longestStreak}일)` : ""}</div>
+      </div>
+    </div>
+
+    {data.dailyStudyTimes.length >= 7 && (
+      <div className="study-heatmap-box mb-4" aria-label="공부 잔디 히트맵">
+        <div className="study-heatmap-header">
+          <span>공부 잔디</span>
+          <span className="study-heatmap-legend" aria-hidden="true">
+            적음
+            {[0, 1, 2, 3, 4].map(lv => <i key={lv} className={`heatmap-cell lv-${lv}`} />)}
+            많음
+          </span>
+        </div>
+        <div className="study-heatmap-grid">
+          {data.dailyStudyTimes.map(day => {
+            const lv = heatmapLevel(day.studySeconds, goal.goalSeconds);
+            const label = `${day.date}: ${formatStudyDuration(day.studySeconds)}`;
+            return <span key={day.date} className={`heatmap-cell lv-${lv}`} title={label} aria-label={label} />;
+          })}
+        </div>
+      </div>
+    )}
+
     {data.totalStudySeconds === 0 && <p role="status">이 기간에 집계된 공부 시간이 없습니다.</p>}
     <figure className="mb-0">
       <figcaption className="small text-body-secondary mb-3">날짜별 공부 시간 · 막대 길이는 이 기간의 최댓값에 비례합니다.</figcaption>

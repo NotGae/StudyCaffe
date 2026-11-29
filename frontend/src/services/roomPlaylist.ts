@@ -40,6 +40,9 @@ export function youtubeUrl(value: string): string {
   if (url.protocol !== "https:" || !hosts.includes(url.hostname) || url.username || url.password || url.port) {
     throw new Error("올바른 YouTube HTTPS URL을 입력해 주세요.");
   }
+  if (url.pathname === "/playlist" || url.pathname.startsWith("/playlist/")) {
+    throw new Error("재생목록이 아닌 단일 YouTube 영상 링크를 입력해 주세요.");
+  }
   return text;
 }
 export async function addPlaylistVideo(roomId: number, url: string, signal?: AbortSignal) {
