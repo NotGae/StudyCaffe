@@ -25,11 +25,11 @@ public class StompInboundGuard implements ExecutorChannelInterceptor {
 
     private static final Pattern ROOM_CHAT_SEND =
             Pattern.compile(
-                    "^/app/rooms/([1-9][0-9]*)/chat\\.send$"
+                    "^/app/rooms/([1-9][0-9]*)/(?:chat|reaction)\\.send$"
             );
 
     private static final Pattern ROOM_TOPIC = Pattern.compile(
-            "^/topic/rooms/([1-9][0-9]*)/(?:chat|presence|study-status|members|playlist|watch-settings|playback|auto-playback)$"
+            "^/topic/rooms/([1-9][0-9]*)/(?:chat|presence|study-status|members|playlist|watch-settings|playback|auto-playback|reactions)$"
     );
 
     private final StudyRoomAuthorizationService authorizationService;

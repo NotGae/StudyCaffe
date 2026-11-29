@@ -54,12 +54,13 @@ function RoomDetail({ room: loadedRoom, root }: { room: StudyRoom; root: RootDat
     await mutate(() => rooms.join(room.id, requiresRoomPassword(room) ? password : undefined), "가입이 완료되었습니다. 이제 집중을 시작해 보세요.", false, true);
   }
   return <section className="room-page"><Link className="room-back" to="/study-rooms">← 방 화면에서 나가기 <span>(가입 유지)</span></Link>
-    <header className="room-header"><div><p className="eyebrow">YOUR STUDY SPACE</p><h1>{room.name}</h1><div className="room-header-meta"><RoomVisibilityBadge room={room}/><span>{room.status === "ACTIVE" ? "운영 중" : "폐쇄된 방"}</span><span>가입 {room.memberCount} / {room.capacity}명</span>{owner && <span>내가 방장</span>}</div><p>{room.description || "각자의 목표에 조용히 집중하는 공간이에요."}</p></div>
+    <header className="room-header"><div><p className="eyebrow">YOUR STUDY SPACE</p><h1>{room.name}</h1><div className="room-header-meta"><RoomVisibilityBadge room={room}/>{room.category && <span className="room-category-tag">#{room.category}</span>}<span>{room.status === "ACTIVE" ? "운영 중" : "폐쇄된 방"}</span><span>가입 {room.memberCount} / {room.capacity}명</span>{owner && <span>내가 방장</span>}</div><p>{room.description || "각자의 목표에 조용히 집중하는 공간이에요."}</p></div>
       {authStatus === "authenticated" && (joined || owner) && room.status === "ACTIVE" && <div className="room-header-actions">{owner ? <><button className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "수정 취소" : "방 설정"}</button><button className="btn btn-sm btn-outline-danger" disabled={busy || room.memberCount > 1} onClick={() => { setError(null); setExitAction("close"); }}>방 폐쇄</button></> : <button className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => { setError(null); setExitAction("leave"); }}>방 탈퇴</button>}</div>}
     </header>
+    {room.notice && <div className="room-notice-banner" role="note"><span className="room-notice-label">방장 공지</span><span>{room.notice}</span></div>}
     {!exitAction && !showJoinDialog && <RoomActionError feedback={error}/>}{message && <p role="status" className="alert alert-success">{message}</p>}
     {owner && room.memberCount > 1 && <p className="small text-body-secondary">방 폐쇄는 다른 회원이 모두 나간 후 가능합니다.</p>}
-    {owner && editing && room.status === "ACTIVE" && <section className="card p-4 mb-4"><h2 className="h5">방 설정</h2><RoomForm key={`${room.name}:${room.description}`} room={room} pending={busy} onSubmit={input => mutate(() => rooms.update(room.id, input), "방 정보를 수정했습니다.")}/>
+    {owner && editing && room.status === "ACTIVE" && <section className="card p-4 mb-4"><h2 className="h5">방 설정</h2><RoomForm key={`${room.name}:${room.description}:${room.category ?? ""}:${room.notice ?? ""}`} room={room} pending={busy} onSubmit={input => mutate(() => rooms.update(room.id, input), "방 정보를 수정했습니다.")}/>
       <RoomAccessSettings room={room} pending={busy} onPending={setPending} onChanged={async (updated, success) => {
         if (updated) setUpdatedRoom({ source: loadedRoom, value: updated });
         setError(null); setMessage(success);

@@ -10,6 +10,15 @@ public record StudyRoomUpdateRequest(
         String name,
 
         @Size(max = 500)
-        String description
+        String description,
+
+        @Size(max = 30)
+        String category,
+
+        @Size(max = 200)
+        String notice
 ) {
+        public StudyRoomUpdateRequest(String name, String description) {
+                this(name, description, null, null);
+        }
 }

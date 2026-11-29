@@ -39,7 +39,9 @@ public class StudySessionController {
             @Valid @RequestBody StudySessionStartRequest request
     ) {
         UUID memberId = principal.getMemberId();
-        StudySessionResponse response = studySessionService.start(request.roomId(), memberId);
+        StudySessionResponse response = request.subject() == null
+                ? studySessionService.start(request.roomId(), memberId)
+                : studySessionService.start(request.roomId(), memberId, request.subject());
         return ResponseEntity.created(URI.create("/api/study-sessions/" + response.id()))
                 .body(response);
     }

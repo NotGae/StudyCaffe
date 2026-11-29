@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { privateRoomPasswordError } from "../services/studyRooms";
+import { privateRoomPasswordError, ROOM_CATEGORIES } from "../services/studyRooms";
 import type { RoomCreateInput, RoomVisibility, StudyRoom } from "../services/studyRooms";
 export function RoomForm({ room, pending, onSubmit }: { room?: StudyRoom; pending: boolean; onSubmit: (input: RoomCreateInput) => Promise<void> }) {
   const [name, setName] = useState(room?.name ?? "");
   const [description, setDescription] = useState(room?.description ?? "");
+  const [category, setCategory] = useState(room?.category ?? "");
+  const [notice, setNotice] = useState(room?.notice ?? "");
   const [capacity, setCapacity] = useState("10");
   const [visibility, setVisibility] = useState<RoomVisibility>("PUBLIC");
   const [password, setPassword] = useState("");
@@ -16,10 +18,21 @@ export function RoomForm({ room, pending, onSubmit }: { room?: StudyRoom; pendin
     const error = !room && visibility === "PRIVATE" ? privateRoomPasswordError(password) : null;
     setPasswordError(error);
     if (error) return;
-    void onSubmit({ name: name.trim(), description, ...(!room ? { capacity: Number(capacity), visibility, ...(visibility === "PRIVATE" ? { password } : {}) } : {}) });
+    void onSubmit({
+      name: name.trim(),
+      description,
+      category: category.trim() || null,
+      notice: notice.trim() || null,
+      ...(!room ? { capacity: Number(capacity), visibility, ...(visibility === "PRIVATE" ? { password } : {}) } : {}),
+    });
   }
   return <form onSubmit={submit}><fieldset disabled={pending} className="d-grid gap-3">
     <label className="form-label">방 이름<input className="form-control" required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
+    <label className="form-label">카테고리 (선택)<select className="form-select" value={category} onChange={e => setCategory(e.target.value)}>
+      <option value="">선택 안 함</option>
+      {ROOM_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+    </select></label>
+    <label className="form-label">고정 공지 (1줄, 선택)<input className="form-control" maxLength={200} placeholder="예: 50분 집중 / 10분 휴식, 잡담은 쉬는 시간에!" value={notice} onChange={e => setNotice(e.target.value)} /></label>
     <label className="form-label">설명<textarea className="form-control" maxLength={500} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
     {!room && <label className="form-label">정원 (2~50명)<input className="form-control" type="number" min={2} max={50} required value={capacity} onChange={e => setCapacity(e.target.value)} /></label>}
     {!room && <>

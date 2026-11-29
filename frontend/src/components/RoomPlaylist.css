@@ -24,7 +24,7 @@
 .playlist-item-info .badge { margin-top: .4rem; }
 
 /* Shared room surfaces: content first, detail on demand. */
-.playlist-panel { background: var(--surface); border-radius: 18px; padding: clamp(16px, 2vw, 24px); }
+.playlist-panel { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: clamp(16px, 2vw, 24px); }
 .playlist-heading { margin-bottom: 12px; }
 .playlist-heading h2 { font-size: 18px; letter-spacing: -.025em; }
 .playlist-heading .queue-count { color: var(--text-muted); font-size: 15px; font-weight: 500; }

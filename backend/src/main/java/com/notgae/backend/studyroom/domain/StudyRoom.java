@@ -47,6 +47,12 @@ public class StudyRoom extends BaseTimeEntity {
     @Column(length = 500)
     private String description;
 
+    @Column(length = 30)
+    private String category;
+
+    @Column(length = 200)
+    private String notice;
+
     @Column(nullable = false)
     private Integer capacity = 10;
 
@@ -91,6 +97,8 @@ public class StudyRoom extends BaseTimeEntity {
             Member owner,
             String name,
             String description,
+            String category,
+            String notice,
             Integer capacity,
             StudyRoomVisibility visibility,
             String passwordHash
@@ -114,6 +122,8 @@ public class StudyRoom extends BaseTimeEntity {
         this.owner = owner;
         this.name = name;
         this.description = description;
+        this.category = normalizeOptional(category);
+        this.notice = normalizeOptional(notice);
         this.capacity = capacity;
         this.visibility = resolvedVisibility;
         this.passwordHash = passwordHash;
@@ -255,6 +265,19 @@ public class StudyRoom extends BaseTimeEntity {
     public void update(String name, String description) {
         this.name = name;
         this.description = description;
+    }
+
+    public void update(String name, String description, String category, String notice) {
+        this.name = name;
+        this.description = description;
+        this.category = normalizeOptional(category);
+        this.notice = normalizeOptional(notice);
+    }
+
+    private static String normalizeOptional(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     // 향후 방장 공개 범위 변경 API에서 사용

@@ -57,6 +57,9 @@ public class StudySession {
     @Column(name = "accumulated_seconds", nullable = false)
     private Long accumulatedSeconds = 0L;
 
+    @Column(length = 40)
+    private String subject;
+
     @Version
     private Long version;
 
@@ -64,13 +67,21 @@ public class StudySession {
     private StudySession(
             Member member,
             StudyRoom room,
-            Instant now
+            Instant now,
+            String subject
     ) {
         this.member = member;
         this.room = room;
         this.status = StudySessionStatus.STUDYING;
         this.startedAt = now;
         this.lastResumedAt = now;
+        this.subject = normalizeSubject(subject);
+    }
+
+    private static String normalizeSubject(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     public void pause(Instant now) {

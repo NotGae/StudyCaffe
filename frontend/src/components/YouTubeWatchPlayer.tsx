@@ -11,6 +11,9 @@ export function YouTubeWatchPlayer({ clock }: { clock: PlaybackClock | null }) {
   const audio = useRef({ volume: 50, muted: true });
   const [volume, setVolume] = useState(50);
   const [muted, setMuted] = useState(true);
+  const [audioOnly, setAudioOnly] = useState(() => {
+    try { return window.localStorage.getItem("studycaffe:yt-audio-only") === "1"; } catch { return false; }
+  });
   const [attempt, setAttempt] = useState(0);
   const [loaderError, setLoaderError] = useState("");
   const [feedback, setFeedback] = useState<PlayerFeedback>({ ready: false, blocked: false, error: "", ended: false });
@@ -66,8 +69,16 @@ export function YouTubeWatchPlayer({ clock }: { clock: PlaybackClock | null }) {
   }, [attempt]);
   const stopped = !clock || clock.snapshot.status === "STOPPED";
   function retry() { setLoaderError(""); setFeedback({ ready: false, blocked: false, error: "", ended: false }); setAttempt(value => value + 1); }
+  function toggleAudioOnly() {
+    setAudioOnly(prev => {
+      const next = !prev;
+      try { window.localStorage.setItem("studycaffe:yt-audio-only", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }
   return <div className="watch-player">
-    <div className="watch-player-viewport" hidden={stopped} ref={host} aria-label="함께 보는 YouTube 영상" />
+    <div className={`watch-player-viewport ${audioOnly ? "is-audio-only" : ""}`} hidden={stopped} ref={host} aria-label="함께 보는 YouTube 영상" />
+    {!stopped && audioOnly && <div className="watch-player-audio-banner" role="status">오디오 집중 모드 · 화면을 숨기고 소리만 재생 중이에요</div>}
     {stopped && <p className="watch-player-wait">함께 볼 영상을 기다리고 있어요.</p>}
     {!feedback.ready && !loaderError && !stopped && <p role="status">YouTube 플레이어를 준비하고 있습니다…</p>}
     {loaderError && <p role="alert">{loaderError} <button type="button" className="btn btn-sm btn-outline-secondary" onClick={retry}>플레이어 다시 불러오기</button></p>}
@@ -79,6 +90,7 @@ export function YouTubeWatchPlayer({ clock }: { clock: PlaybackClock | null }) {
       <button type="button" className="btn btn-sm btn-outline-secondary" disabled={!feedback.ready} aria-pressed={muted} onClick={() => {
         const next = !muted; audio.current = { volume, muted: next }; setMuted(next); sync.current?.volume(volume, next);
       }}>{muted ? "내 기기 소리 켜기" : "내 기기 음소거"}</button>
+      {!stopped && <button type="button" className="btn btn-sm btn-outline-secondary" aria-pressed={audioOnly} onClick={toggleAudioOnly}>{audioOnly ? "영상 보기" : "영상 숨기기"}</button>}
       <label>내 기기 음량 <input type="range" min="0" max="100" value={volume} disabled={!feedback.ready} onChange={event => {
         const next = Number(event.target.value); audio.current = { volume: next, muted }; setVolume(next); sync.current?.volume(next, muted);
       }}/></label>

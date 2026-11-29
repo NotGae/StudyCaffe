@@ -7,11 +7,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate, useRevalidator } from "react-router-dom";
 import { chatContent, chatTime, createChat } from "../services/studyRoomChat";
-import type { ChatStatus } from "../services/studyRoomChat";
+import type { ChatStatus, ReactionEmoji } from "../services/studyRoomChat";
 import { createChatHistory } from "../services/studyRoomChatHistory";
 import type { HistoryState } from "../services/studyRoomChatHistory";
 import type { PresenceState } from "../services/studyRoomPresence";
 import { ParticipantGrid } from "./ParticipantGrid";
+import { RoomTodoPanel } from "./RoomTodoPanel";
 import { createRoomRoster, emptyRoster } from "../services/roomParticipants";
 import { createChatBubbles } from "../services/chatBubbles";
 import type { ChatBubble } from "../services/chatBubbles";
@@ -46,6 +47,9 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
   const [autoPlayback, setAutoPlayback] = useState(emptyAutoPlayback);
   const [bubbles, setBubbles] = useState<Map<string, ChatBubble>>(() => new Map());
   const bubbleSeen = useRef(new Set<number>());
+  const [reactions, setReactions] = useState<Map<string, { emoji: ReactionEmoji; id: number }>>(() => new Map());
+  const reactionTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const reactionSeq = useRef(0);
   const rosterConnection = useRef<ReturnType<typeof createRoomRoster> | null>(null);
   const historyConnection = useRef<ReturnType<typeof createChatHistory> | null>(null);
   const retainedMessages = useRef<HistoryState["messages"]>([]);
@@ -55,6 +59,11 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
   const [draft, setDraft] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [showChat, setShowChat] = useState(true);
+  const [zenMode, setZenMode] = useState(false);
+  useEffect(() => {
+    document.body.classList.toggle("zen-mode", zenMode);
+    return () => { document.body.classList.remove("zen-mode"); };
+  }, [zenMode]);
   const [unread, setUnread] = useState(0);
   const [sending, setSending] = useState(false);
   const awaitingEcho = useRef<string | null>(null);
@@ -107,6 +116,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
   useEffect(() => {
     if (!capabilities) return;
     let active = true;
+    const timers = reactionTimers.current;
     const membershipCheck = new AbortController();
     let checkingMembership = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -180,6 +190,27 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       autoPlayback: next => { if (active) setAutoPlayback(next); },
       playlist: next => { if (active) setPlaylist(next); },
       refreshRoster: () => { if (active) void profiles.refresh(); },
+      reaction: event => {
+        if (!active) return;
+        const seq = ++reactionSeq.current;
+        const prevTimer = reactionTimers.current.get(event.targetMemberId);
+        if (prevTimer) clearTimeout(prevTimer);
+        setReactions(prev => {
+          const next = new Map(prev);
+          next.set(event.targetMemberId, { emoji: event.emoji, id: seq });
+          return next;
+        });
+        const timer = setTimeout(() => {
+          reactionTimers.current.delete(event.targetMemberId);
+          setReactions(prev => {
+            if (prev.get(event.targetMemberId)?.id !== seq) return prev;
+            const next = new Map(prev);
+            next.delete(event.targetMemberId);
+            return next;
+          });
+        }, 3000);
+        reactionTimers.current.set(event.targetMemberId, timer);
+      },
       message: message => {
         if (!active) return;
         liveBubbles.receive(message);
@@ -208,6 +239,8 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
     document.addEventListener("visibilitychange", restore); window.addEventListener("study-session-changed", sync);
     return () => {
       active = false; membershipCheck.abort();
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
       liveBubbles.dispose(); profiles.dispose(); rosterConnection.current = null;
       clearTimeout(retry); clearTimeout(echoTimeout.current); records.dispose(); historyConnection.current = null; anchor.current = null;
       window.removeEventListener("chat-disconnect", disconnect); window.removeEventListener("auth-expired", disconnect); window.removeEventListener("pagehide", disconnect);
@@ -232,13 +265,14 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
       echoTimeout.current = setTimeout(() => { awaitingEcho.current = null; setSending(false); setNotice("수신을 확인하지 못했습니다. 메시지 목록을 확인해 주세요. 자동 재전송하지 않습니다."); }, 8000);
     } catch (error) { awaitingEcho.current = null; setSending(false); setNotice(error instanceof Error ? error.message : "전송에 실패했습니다."); }
   }
-  return <><div className="room-view-switch">{!showChat && (status === "error" || status === "disconnected") && <span role="status" className="small text-danger">연결이 끊겼어요. 채팅을 열어 다시 연결해 주세요.</span>}<button className="btn btn-sm btn-outline-secondary" aria-expanded={showChat} aria-controls="room-chat-panel" onClick={() => { setShowChat(v => !v); follow.current = false; }}>{showChat ? "채팅 접기" : `채팅 열기${unread ? ` (${unread})` : ""}`}</button></div>
-    <div className={`room-workspace ${!showChat ? "room-chat-hidden" : ""}`}><div className="room-main-column">
-      <ParticipantGrid roomId={roomId} ownerId={ownerId} myId={memberId} presence={presence} studyStatus={studyStatus} roster={roster} bubbles={bubbles} connected={status === "connected"} enabled={!!capabilities?.presence} refresh={() => { void connection.current?.refreshPresence(); void connection.current?.refreshStudyStatus(); void rosterConnection.current?.refresh(); }}/>
+  return <><div className="room-view-switch">{!showChat && (status === "error" || status === "disconnected") && <span role="status" className="small text-danger">연결이 끊겼어요. 채팅을 열어 다시 연결해 주세요.</span>}<button type="button" className="btn btn-sm btn-outline-secondary" aria-pressed={zenMode} onClick={() => setZenMode(v => !v)}>{zenMode ? "집중 모드 종료" : "집중 모드"}</button>{!zenMode && <button className="btn btn-sm btn-outline-secondary" aria-expanded={showChat} aria-controls="room-chat-panel" onClick={() => { setShowChat(v => !v); follow.current = false; }}>{showChat ? "채팅 접기" : `채팅 열기${unread ? ` (${unread})` : ""}`}</button>}</div>
+    <div className={`room-workspace ${!showChat || zenMode ? "room-chat-hidden" : ""} ${zenMode ? "room-zen" : ""}`}><div className="room-main-column">
+      <ParticipantGrid roomId={roomId} ownerId={ownerId} myId={memberId} presence={presence} studyStatus={studyStatus} roster={roster} bubbles={bubbles} reactions={reactions} onReact={(targetId, emoji) => connection.current?.sendReaction(targetId, emoji)} connected={status === "connected"} enabled={!!capabilities?.presence} refresh={() => { void connection.current?.refreshPresence(); void connection.current?.refreshStudyStatus(); void rosterConnection.current?.refresh(); }}/>
       {timer}
+      <RoomTodoPanel roomId={roomId}/>
       <RoomPlayback roomId={roomId} memberId={memberId} ownerId={ownerId} state={playback} playlist={playlist} autoPlayback={autoPlayback} connected={status === "connected"} apply={snapshot => connection.current?.applyPlayback(snapshot)} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlayback(); void connection.current?.refreshPlaylist(); void connection.current?.refreshAutoPlayback(); }}/>
       <RoomPlaylist roomId={roomId} memberId={memberId} ownerId={ownerId} state={playlist} autoPlayback={autoPlayback} playback={playback} connected={status === "connected"} onAutoAction={action => connection.current?.changeAutoPlayback(action) ?? Promise.reject(new Error("자동재생 서버 연결을 확인해 주세요."))} refresh={() => { void connection.current?.refreshPlaylist(); void connection.current?.refreshPlayback(); void connection.current?.refreshAutoPlayback(); }}/>
-    </div><section className="chat-panel" id="room-chat-panel" aria-label="스터디룸 채팅" hidden={!showChat}>
+    </div><section className="chat-panel" id="room-chat-panel" aria-label="스터디룸 채팅" hidden={!showChat || zenMode}>
       <div className="chat-heading"><h2>채팅</h2><span role="status" className={`connection-status connection-${status}`}>{{ connecting: "연결 중", connected: "● 연결됨", disconnected: "연결 끊김", error: "연결 오류" }[status]}</span></div>
       {capError && <p role="alert" className="small text-danger">{capError}<button className="btn btn-sm btn-outline-secondary" disabled={capPending} onClick={retryCapabilities}>{capPending ? "확인 중…" : "다시 확인"}</button></p>}
       {history.loading && <p role="status" className="chat-help">기록 불러오는 중…</p>}

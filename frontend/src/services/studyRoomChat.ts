@@ -15,6 +15,19 @@ import { rooms } from "./studyRooms.ts";
 
 export type ChatMessage = { id: number; roomId: number; senderId: string; senderName: string; content: string; createdAt: string };
 export type ChatStatus = "connecting" | "connected" | "disconnected" | "error";
+export const REACTION_EMOJIS = ["☕", "🔥", "👏"] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+export type ReactionMessage = { roomId: number; senderId: string; targetMemberId: string; emoji: ReactionEmoji };
+export function parseReaction(body: string, roomId: number): ReactionMessage | null {
+  try {
+    const parsed = JSON.parse(body) as Partial<ReactionMessage>;
+    if (!parsed || parsed.roomId !== roomId || typeof parsed.senderId !== "string" || typeof parsed.targetMemberId !== "string") return null;
+    if (!REACTION_EMOJIS.includes(parsed.emoji as ReactionEmoji)) return null;
+    return parsed as ReactionMessage;
+  } catch {
+    return null;
+  }
+}
 export function chatUrl(location: { protocol: string; host: string }) {
   return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`;
 }
@@ -49,6 +62,7 @@ export const chatTime = (date: string) => chatTimeFormatter.format(new Date(date
 let closing: Promise<void> = Promise.resolve();
 export function createChat(roomId: number, memberId: string, callbacks: {
   message: (message: ChatMessage) => void;
+  reaction?: (reaction: ReactionMessage) => void;
   presence?: (state: PresenceState) => void;
   studyStatus?: (state: RoomStudyStatusState) => void;
   refreshRoster?: () => void;
@@ -120,6 +134,11 @@ export function createChat(roomId: number, memberId: string, callbacks: {
         try { callbacks.message(parseChat(frame.body, roomId)); }
         catch { fail("수신 메시지를 확인하지 못했습니다. 다시 연결해 주세요."); }
       }));
+      if (callbacks.reaction) subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/reactions`, frame => {
+        if (stopped) return;
+        const parsed = parseReaction(frame.body, roomId);
+        if (parsed) callbacks.reaction?.(parsed);
+      }));
       if (playlist) {
         for (const topic of ["playlist", "watch-settings"] as const) {
           subscriptions.push(client.subscribe(`/topic/rooms/${roomId}/${topic}`, frame => {
@@ -184,6 +203,10 @@ export function createChat(roomId: number, memberId: string, callbacks: {
     send(value: string) {
       if (stopped || !ready || !client.connected) throw new Error("채팅 서버 연결 후 전송할 수 있습니다.");
       client.publish({ destination: `/app/rooms/${roomId}/chat.send`, body: JSON.stringify({ content: chatContent(value) }), headers: { "content-type": "application/json" } });
+    },
+    sendReaction(targetMemberId: string, emoji: ReactionEmoji) {
+      if (stopped || !ready || !client.connected || targetMemberId === memberId || !REACTION_EMOJIS.includes(emoji)) return;
+      client.publish({ destination: `/app/rooms/${roomId}/reaction.send`, body: JSON.stringify({ targetMemberId, emoji }), headers: { "content-type": "application/json" } });
     },
     refreshPlayback: () => playback?.refresh(),
     applyPlayback: (snapshot: PlaybackSnapshot) => playback?.apply(snapshot),
