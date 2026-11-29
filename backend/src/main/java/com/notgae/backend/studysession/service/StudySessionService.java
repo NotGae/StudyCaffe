@@ -46,6 +46,11 @@ public class StudySessionService {
 
     @Transactional
     public StudySessionResponse start(Long roomId, UUID memberId) {
+        return start(roomId, memberId, null);
+    }
+
+    @Transactional
+    public StudySessionResponse start(Long roomId, UUID memberId, String subject) {
         // Serialize concurrent 'start' requests for the same member.
         Member member = memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
@@ -70,6 +75,7 @@ public class StudySessionService {
                 .member(member)
                 .room(room)
                 .now(now)
+                .subject(subject)
                 .build();
 
         sessionRepository.save(session);

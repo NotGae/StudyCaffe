@@ -15,8 +15,23 @@ public record StudySessionResponse(
         Instant lastResumedAt,
         Instant endedAt,
         long accumulatedSeconds,
-        long currentStudySeconds
+        long currentStudySeconds,
+        String subject
 ) {
+    public StudySessionResponse(
+            Long id,
+            Long roomId,
+            UUID memberId,
+            StudySessionStatus status,
+            Instant startedAt,
+            Instant lastResumedAt,
+            Instant endedAt,
+            long accumulatedSeconds,
+            long currentStudySeconds
+    ) {
+        this(id, roomId, memberId, status, startedAt, lastResumedAt, endedAt, accumulatedSeconds, currentStudySeconds, null);
+    }
+
     public static StudySessionResponse from(StudySession session, Instant now) {
         return new StudySessionResponse(
                 session.getId(),
@@ -27,7 +42,8 @@ public record StudySessionResponse(
                 session.getLastResumedAt(),
                 session.getEndedAt(),
                 session.getAccumulatedSeconds(),
-                session.getCurrentStudySeconds(now)
+                session.getCurrentStudySeconds(now),
+                session.getSubject()
         );
     }
 }

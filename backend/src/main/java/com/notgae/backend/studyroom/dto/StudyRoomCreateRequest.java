@@ -22,13 +22,29 @@ public record StudyRoomCreateRequest(
 
         StudyRoomVisibility visibility,
 
-        String password
+        String password,
+
+        @Size(max = 30)
+        String category,
+
+        @Size(max = 200)
+        String notice
 ) {
         public StudyRoomCreateRequest(
                 String name,
                 String description,
                 Integer capacity
         ) {
-                this(name, description, capacity, null, null);
+                this(name, description, capacity, null, null, null, null);
+        }
+
+        public StudyRoomCreateRequest(
+                String name,
+                String description,
+                Integer capacity,
+                StudyRoomVisibility visibility,
+                String password
+        ) {
+                this(name, description, capacity, visibility, password, null, null);
         }
 }

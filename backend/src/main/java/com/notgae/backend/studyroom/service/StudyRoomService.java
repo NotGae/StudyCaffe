@@ -130,6 +130,8 @@ public class StudyRoomService {
                 .owner(member)
                 .name(request.name())
                 .description(request.description())
+                .category(request.category())
+                .notice(request.notice())
                 .capacity(capacity)
                 .visibility(visibility)
                 .passwordHash(passwordHash)
@@ -393,7 +395,9 @@ public class StudyRoomService {
 
         room.update(
                 request.name(),
-                request.description()
+                request.description(),
+                request.category(),
+                request.notice()
         );
 
         long count = roomMemberRepository.countByRoomId(roomId);

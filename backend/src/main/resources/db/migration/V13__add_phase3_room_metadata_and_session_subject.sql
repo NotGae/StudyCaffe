@@ -1,0 +1,6 @@
+ALTER TABLE study_rooms
+    ADD COLUMN IF NOT EXISTS category VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS notice VARCHAR(200);
+
+ALTER TABLE study_sessions
+    ADD COLUMN IF NOT EXISTS subject VARCHAR(40);
