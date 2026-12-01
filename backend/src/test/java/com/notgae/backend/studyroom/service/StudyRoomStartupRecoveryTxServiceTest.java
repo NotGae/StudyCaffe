@@ -1,5 +1,8 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.service.StudyRoomStartupRecoveryTxService;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.realtime.event.*;
 

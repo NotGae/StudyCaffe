@@ -1,6 +1,14 @@
 
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStopReason;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistFinishService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomQueuePlaybackService;
+
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.realtime.event.*;

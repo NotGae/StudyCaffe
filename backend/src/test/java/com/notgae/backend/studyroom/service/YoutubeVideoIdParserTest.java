@@ -1,5 +1,7 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.service.YoutubeVideoIdParser;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;

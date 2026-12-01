@@ -2,7 +2,7 @@ package com.notgae.backend.studyroom.service;
 
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.studyroom.domain.StudyRoom;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
 
 import org.springframework.test.util.ReflectionTestUtils;
 

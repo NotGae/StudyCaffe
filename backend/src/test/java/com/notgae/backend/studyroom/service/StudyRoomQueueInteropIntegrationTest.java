@@ -1,5 +1,18 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueStatus;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistHistoryRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackControlService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistFinishService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomQueuePlaybackService;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
@@ -7,9 +20,9 @@ import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.listener.StudyRoomRealtimeEventListener;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.studyroom.domain.*;
-import com.notgae.backend.studyroom.dto.StudyRoomAutoPlaybackResponse;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaybackRequests.PlayRequest;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos.ReorderRequest;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomAutoPlaybackResponse;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaybackRequests.PlayRequest;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos.ReorderRequest;
 import com.notgae.backend.studyroom.repository.*;
 
 import org.junit.jupiter.api.BeforeEach;

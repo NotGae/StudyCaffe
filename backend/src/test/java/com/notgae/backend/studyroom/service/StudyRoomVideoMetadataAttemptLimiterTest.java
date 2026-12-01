@@ -1,5 +1,7 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

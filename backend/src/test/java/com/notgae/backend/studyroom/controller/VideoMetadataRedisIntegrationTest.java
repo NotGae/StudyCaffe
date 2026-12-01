@@ -1,12 +1,14 @@
 package com.notgae.backend.studyroom.controller;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
+
 import com.notgae.backend.member.domain.*;
 import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos.WatchSettingsRequest;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos.WatchSettingsRequest;
 import com.notgae.backend.studyroom.service.*;
-import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;

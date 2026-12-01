@@ -1,5 +1,7 @@
 package com.notgae.backend.studyroom.controller;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+
 import com.notgae.backend.member.domain.*;
 import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;

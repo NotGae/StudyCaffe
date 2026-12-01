@@ -1,11 +1,13 @@
 package com.notgae.backend.studyroom.controller;
 
+import com.notgae.backend.studyroom.watch.controller.StudyRoomPlaylistController;
+
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
 import com.notgae.backend.auth.oauth2.CustomOAuth2UserService;
 import com.notgae.backend.config.SecurityConfig;
 import com.notgae.backend.global.exception.GlobalExceptionHandler;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos.*;
-import com.notgae.backend.studyroom.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos.*;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
 
 import org.junit.jupiter.api.Test;
 

@@ -1,8 +1,12 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackService;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.studyroom.domain.*;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaybackRequests.*;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaybackRequests.*;
 import com.notgae.backend.studyroom.repository.*;
 
 import org.junit.jupiter.api.BeforeEach;

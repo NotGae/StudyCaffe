@@ -1,5 +1,8 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.studyroom.domain.*;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;

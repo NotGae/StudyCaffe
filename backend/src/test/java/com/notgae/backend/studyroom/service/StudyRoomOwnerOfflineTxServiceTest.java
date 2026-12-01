@@ -1,6 +1,10 @@
 
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStopReason;
+import com.notgae.backend.studyroom.watch.service.StudyRoomOwnerOfflineTxService;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomAutoPlaybackSettingsChangedEvent;

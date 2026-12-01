@@ -1,5 +1,7 @@
 package com.notgae.backend.studyroom.domain;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+
 import com.notgae.backend.member.domain.Member;
 
 import org.junit.jupiter.api.Test;

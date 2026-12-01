@@ -1,5 +1,14 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistHistory;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueStatus;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistHistoryRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistFinishService;
+
 import com.notgae.backend.member.domain.Member;
 
 import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;

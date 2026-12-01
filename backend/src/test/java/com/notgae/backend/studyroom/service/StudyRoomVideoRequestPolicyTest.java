@@ -1,5 +1,7 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoRequestPolicy;
+
 import com.notgae.backend.studyroom.domain.StudyRoomVisibility;
 
 import org.junit.jupiter.api.Test;
