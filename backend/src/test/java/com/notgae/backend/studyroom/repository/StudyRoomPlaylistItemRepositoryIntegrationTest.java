@@ -1,10 +1,12 @@
 package com.notgae.backend.studyroom.repository;
 
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.studyroom.domain.StudyRoom;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

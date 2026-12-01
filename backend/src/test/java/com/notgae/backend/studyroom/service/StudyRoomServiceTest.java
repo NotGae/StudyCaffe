@@ -14,7 +14,7 @@ import com.notgae.backend.studyroom.dto.StudyRoomPasswordChangeRequest;
 import com.notgae.backend.studyroom.dto.StudyRoomUpdateRequest;
 import com.notgae.backend.studyroom.dto.StudyRoomVisibilityChangeRequest;
 import com.notgae.backend.studyroom.repository.StudyRoomBanRepository;
-import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 import com.notgae.backend.studysession.repository.StudySessionRepository;

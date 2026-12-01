@@ -1,7 +1,7 @@
 package com.notgae.backend.realtime.presence.service;
 
 import com.notgae.backend.realtime.event.StudyRoomOwnerConnectionChangedEvent;
-import com.notgae.backend.studyroom.service.StudyRoomOwnerOfflineTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomOwnerOfflineTxService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -10,9 +10,9 @@ import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
 import com.notgae.backend.studyroom.service.RoomJoinAttemptLimiter;
 import com.notgae.backend.studyroom.service.StudyRoomService;
 
-import com.notgae.backend.studyroom.service.StudyRoomVideoMetadataAttemptLimiter;
-import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
-import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+import com.notgae.backend.studyroom.watch.youtube.ValidatedYoutubeVideo;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.junit.jupiter.api.BeforeEach;

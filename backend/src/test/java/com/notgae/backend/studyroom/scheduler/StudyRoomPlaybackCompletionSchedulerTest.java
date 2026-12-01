@@ -1,14 +1,21 @@
 
 package com.notgae.backend.studyroom.scheduler;
 
-import com.notgae.backend.studyroom.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.scheduler.StudyRoomPlaybackCompletionScheduler;
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackControlService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistFinishService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomQueuePlaybackService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomRecoveryGate;
+
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
 import com.notgae.backend.studyroom.service.*;
 
-import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.DuePlayback;
-import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.ScanBatch;
-import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.IdleCandidate;
-import com.notgae.backend.studyroom.service.StudyRoomPlaybackScanService.IdleScanBatch;
-import com.notgae.backend.studyroom.service.StudyRoomPlaylistFinishService.FinishResult;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService.DuePlayback;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService.ScanBatch;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService.IdleCandidate;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackScanService.IdleScanBatch;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistFinishService.FinishResult;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

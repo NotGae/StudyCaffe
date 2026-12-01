@@ -1,24 +1,30 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackControlService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomQueuePlaybackService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 
 import com.notgae.backend.realtime.listener.StudyRoomRealtimeEventListener;
 import com.notgae.backend.realtime.listener.StudyRoomRealtimeEventListener;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
 import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
-import com.notgae.backend.studyroom.domain.StudyRoomQueueFinalStatus;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaybackStopReason;
-import com.notgae.backend.studyroom.repository.StudyRoomPlaylistHistoryRepository;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStopReason;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistHistoryRepository;
 import org.springframework.web.server.ResponseStatusException;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos.*;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos.*;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 
-import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
-import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import com.notgae.backend.studyroom.watch.youtube.ValidatedYoutubeVideo;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
-import com.notgae.backend.studyroom.dto.StudyRoomAutoPlaybackResponse;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomAutoPlaybackResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,10 +48,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.global.exception.ErrorCode;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaylistItem;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaylistHistory;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistHistory;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
-import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;

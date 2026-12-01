@@ -4,7 +4,7 @@ import com.notgae.backend.realtime.event.StudyRoomOwnerConnectionChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomOwnerLookupFailedEvent;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
-import com.notgae.backend.studyroom.service.StudyRoomOwnerOfflineTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomOwnerOfflineTxService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.TaskScheduler;

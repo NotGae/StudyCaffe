@@ -1,6 +1,11 @@
 
 package com.notgae.backend.realtime;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackControlService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaybackService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+
 import static com.notgae.backend.support.HttpCsrfTestSupport.withCsrf;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
@@ -11,16 +16,16 @@ import com.notgae.backend.realtime.chat.repository.StudyRoomChatMessageRepositor
 import com.notgae.backend.realtime.chat.service.StudyRoomChatService;
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
 import com.notgae.backend.realtime.presence.service.StudyRoomPresenceRegistry;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
 import com.notgae.backend.studyroom.domain.StudyRoomVisibility;
 import com.notgae.backend.studyroom.dto.StudyRoomCreateRequest;
-import com.notgae.backend.studyroom.dto.StudyRoomAutoPlaybackResponse;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomAutoPlaybackResponse;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
 import com.notgae.backend.studyroom.service.*;
 
-import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
-import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import com.notgae.backend.studyroom.watch.youtube.ValidatedYoutubeVideo;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
 import com.notgae.backend.studysession.service.StudySessionService;
 import jakarta.servlet.http.HttpServletRequest;
 

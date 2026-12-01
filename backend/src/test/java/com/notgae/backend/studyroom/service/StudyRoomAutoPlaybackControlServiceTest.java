@@ -1,8 +1,12 @@
 
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackControlService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomQueuePlaybackService;
+
 import com.notgae.backend.realtime.presence.service.StudyRoomOwnerConnectionRegistry;
-import com.notgae.backend.studyroom.dto.StudyRoomAutoPlaybackResponse;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomAutoPlaybackResponse;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
 
 import org.junit.jupiter.api.BeforeEach;

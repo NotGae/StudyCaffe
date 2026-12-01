@@ -1,5 +1,9 @@
 package com.notgae.backend.studyroom.service;
 
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistAddTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+
 import com.notgae.backend.global.exception.BusinessException;
 import com.notgae.backend.global.exception.ErrorCode;
 import com.notgae.backend.member.domain.Member;
@@ -8,15 +12,15 @@ import com.notgae.backend.realtime.event.StudyRoomPlaybackChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomPlaylistChangedEvent;
 import com.notgae.backend.realtime.event.StudyRoomWatchSettingsChangedEvent;
 import com.notgae.backend.studyroom.domain.StudyRoom;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaybackStatus;
-import com.notgae.backend.studyroom.domain.StudyRoomPlaylistItem;
-import com.notgae.backend.studyroom.domain.StudyRoomQueueStatus;
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos.*;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueStatus;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos.*;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
-import com.notgae.backend.studyroom.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
 import com.notgae.backend.studyroom.repository.StudyRoomRepository;
-import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
-import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import com.notgae.backend.studyroom.watch.youtube.ValidatedYoutubeVideo;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
 import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newRoom;
 import static com.notgae.backend.studyroom.service.StudyRoomPlaylistTestFixture.newItem;
 import org.junit.jupiter.api.BeforeEach;

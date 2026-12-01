@@ -1,6 +1,8 @@
 package com.notgae.backend.studyroom.filter;
 
-import com.notgae.backend.studyroom.service.StudyRoomRecoveryGate;
+import com.notgae.backend.studyroom.watch.filter.StudyRoomRecoveryGateFilter;
+
+import com.notgae.backend.studyroom.watch.service.StudyRoomRecoveryGate;
 
 import org.junit.jupiter.api.Test;
 

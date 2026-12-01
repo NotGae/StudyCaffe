@@ -1,5 +1,8 @@
 package com.notgae.backend.studyroom.youtube;
 
+import com.notgae.backend.studyroom.watch.youtube.ValidatedYoutubeVideo;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

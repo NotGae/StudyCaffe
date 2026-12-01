@@ -4,7 +4,7 @@
 
 Spring Boot 백엔드와 React 프론트엔드를 하나의 저장소에서 관리합니다.
 
-> 문서 기준: **2026-11-09 현재 로컬 코드(미커밋 변경 포함)**. 실행 중인 서버나 과거 OpenAPI/QA 스냅샷과 다를 수 있습니다.
+> 문서 기준: **2026-12-01 `main` (`bd7df32`, PR #40 반영 완료)**. `docs/` 하위 상세 레퍼런스 문서는 이전 스냅샷 기준일 수 있습니다.
 
 ## 전체 코드 문서 읽기
 
@@ -25,15 +25,16 @@ Spring Boot 백엔드와 React 프론트엔드를 하나의 저장소에서 관�
 
 ## 주요 기능
 
-- **소셜 로그인**: Google·네이버 OAuth2 로그인 및 서버 세션 기반 인증
-- **스터디룸**: 활성 방 목록·상세 조회, 생성, 가입·탈퇴, 방장 수정·폐쇄
+- **소셜 로그인**: Google·네이버 OAuth2 로그인 및 서버 세션 기반 인증 (DB `Member.role` 권한 매핑)
+- **스터디룸**: 활성 방 목록·상세 조회, 생성, 가입·탈퇴, 방장 수정·폐쇄, **카테고리 태그(`개발/어학/자격증/취준/독서/밤샘`)·필터 칩**, **방장 1줄 고정 공지 배너**
 - **내 스터디룸**: 회원당 한 개의 방 소속 관리 및 현재 소속 방 복귀
-- **공부 타이머**: 시작, 일시정지, 재개, 종료 및 서버 상태를 통한 복원
-- **공부 기록·통계**: 완료 기록과 한국 시간 기준 오늘·이번 주·이번 달 공부 시간 조회
-- **실시간 소통**: WebSocket/STOMP 채팅, 채팅 기록 조회, 접속자·공부 상태 확인
-- **방 접근 관리**: 공개/비공개 전환, BCrypt 비밀번호, 가입 시도 제한, 강퇴·밴·밴 해제
-- **YouTube 같이보기**: URL/영상 메타데이터 검증, 공동 재생목록, 수동 재생 동기화, FIFO 자동재생
-- **재생 일관성**: revision 충돌 검사, 종료·건너뛰기·취소 이력, 방장 연결 상태 및 시작 시 복구
+- **집중 타이머 & Focus UX**: 서버 상태 기반 시작·일시정지·재개·종료, **과목/태그 선택(`코딩/어학/자격증/독서/알고리즘` + 직접 입력)**, **뽀모도로 리듬(`자유/25-5/50-10`)·브라우저 탭 제목 타이머·Web Audio 종료 차임**, **집중 모드(Zen Mode)**, **방별 투두 체크리스트**
+- **공부 기록·성취 대시보드**: 완료 기록(과목 표시)과 KST 기준 오늘·이번 주·이번 달 공부 시간, **일일 목표 게이지(`1h~6h`)**, **연속 공부 스트릭**, **GitHub 스타일 공부 히트맵**
+- **실시간 소통**: WebSocket/STOMP 채팅, 채팅 기록 조회, 접속자·공부 상태 확인, **조용한 응원 리액션(`☕`, `🔥`, `👏`)**
+- **방 접근 관리**: 공개/비공개 전환, BCrypt 비밀번호(DB 행 락 밖 검증), 가입 시도 제한, 강퇴·밴·밴 해제
+- **YouTube 같이보기**: URL/영상 메타데이터 검증(프론트엔드 `/playlist` URL 사전 가드 포함), 공동 재생목록, 수동 재생 동기화, FIFO 자동재생, **IFrame 언마운트 없는 오디오 집중 모드**
+- **재생 일관성**: `revision` 충돌 검사, 종료·건너뛰기·취소 이력, 방장 오프라인 30초 유예 및 서버 시작 시 복구
+- **디자인 시스템**: Warm Espresso 테마 적용
 
 ### 현재 영상 신청 정책
 
@@ -44,7 +45,7 @@ Spring Boot 백엔드와 React 프론트엔드를 하나의 저장소에서 관�
 | 방 전체 활성 대기열 항목 | 최대 20개 | 최대 30개 |
 | 성공한 신청 사이의 간격 | 30초 | 10초 |
 
-QUEUED와 PLAYING을 합산합니다. 길이를 확인할 수 없거나 0 이하인 영상, 진행 중/예정된 라이브, 접근 불가 또는 외부 재생 불가 영상은 거절합니다. 같은 영상의 중복 신청과 권한 검사는 별도로 적용합니다. 정책 원본은 [StudyRoomVideoRequestPolicy.java](backend/src/main/java/com/notgae/backend/studyroom/service/StudyRoomVideoRequestPolicy.java)입니다.
+QUEUED와 PLAYING을 합산합니다. 길이를 확인할 수 없거나 0 이하인 영상, 진행 중/예정된 라이브, 접근 불가 또는 외부 재생 불가 영상은 거절합니다. 같은 영상의 중복 신청과 권한 검사는 별도로 적용합니다. 정책 원본은 [StudyRoomVideoRequestPolicy.java](backend/src/main/java/com/notgae/backend/studyroom/watch/service/StudyRoomVideoRequestPolicy.java)입니다.
 
 ### 요청과 상태 변경 흐름
 
@@ -84,12 +85,14 @@ flowchart LR
 │   ├── src/main/java/com/notgae/backend/
 │   │   ├── auth/           # OAuth2 인증
 │   │   ├── member/         # 회원
-│   │   ├── studyroom/      # 스터디룸과 소속 관리
-│   │   ├── studysession/   # 공부 세션과 통계
-│   │   └── realtime/      # 채팅, 접속자, 공부 상태
+│   │   ├── studyroom/      # 스터디룸, 접근 관리
+│   │   │   └── watch/      # YouTube 같이보기, 재생목록, 동기화 재생, 복구
+│   │   ├── studysession/   # 공부 세션(과목 태그)과 통계
+│   │   └── realtime/       # 채팅, 응원 리액션, 접속자, 공부 상태, STOMP 보안
 │   ├── src/main/resources/
 │   │   ├── application.yml
-│   │   └── db/migration/   # Flyway 마이그레이션
+│   │   ├── application-prod.yml
+│   │   └── db/migration/   # Flyway 마이그레이션 (V1 ~ V13)
 │   └── src/test/
 ├── frontend/
 │   ├── src/
@@ -257,12 +260,14 @@ macOS/Linux에서는 `./gradlew`를 사용합니다. 백엔드의 PostgreSQL 통
 
 ### 확인된 최근 검증 범위
 
-2026-11-09 영상 길이 상한 제거 후 Java 21로 아래 네 클래스의 **65개 테스트가 통과**했습니다(실패·오류·건너뜀 0). 프로젝트 전체 테스트나 실제 외부 영상 재생을 검증한 결과는 아닙니다. 이번 README 정리에서는 애플리케이션 동작을 추가 변경하지 않았습니다.
+2026-11-29 PR #40(`bd7df32`, Warm Espresso 테마 + `/playlist` 가드 + Phase 1~3) 머지 기준 검증 결과입니다.
 
-```powershell
-cd backend
-.\gradlew.bat test --tests '*StudyRoomVideoRequestPolicyTest' --tests '*StudyRoomPlaylistAddTxServiceTest' --tests '*StudyRoomPlaylistServiceTest' --tests '*YoutubeVideoMetadataClientTest' --console=plain
-```
+- **프론트엔드 단위 테스트 (`npm test`)**: **202 / 202 PASS**
+- **프론트엔드 린트 (`npm run lint`)**: **PASS** (0 errors, 0 warnings)
+- **프론트엔드 프로덕션 빌드 (`npm run build`)**: **PASS** (`tsc -b && vite build`)
+- **실제 Chrome 브라우저 테스트 (Phase 1 완료 시점)**: `roomPlayerRemount` (5/5), `post12ReconnectAndResume` (3/3), `post14PerfAndCleanup` (3/3) **PASS**
+- **백엔드 컨텍스트·스키마 통합 테스트 (`BackendApplicationTests`, Testcontainers PostgreSQL/Redis)**: **PASS** (`V1`~`V13` Flyway 적용 + Hibernate `ddl-auto: validate`)
+- **백엔드 전체 테스트 (`.\gradlew.bat test`)**: 805개 중 804개 통과, 유일한 실패(`StudySessionControllerTest#start_authenticated`) 수정 후 `StudySessionControllerTest` + `StudyRoomReactionUnitTest` 재실행 **PASS** (해당 3줄 수정 후 805개 전체 재실행은 미실행)
 
 문서 생성과 파일/링크 누락 검사는 [상세 문서 안내](docs/README.md)의 명령을 사용합니다.
 
@@ -270,7 +275,8 @@ cd backend
 
 - 실제 `.env`, 인증서·개인 키, 빌드 산출물은 Git에 포함하지 않습니다. 환경변수 예시는 비밀값이 없는 `.env.example`로 공유합니다.
 - 프론트엔드의 `VITE_*` 변수는 클라이언트 번들에 포함될 수 있으므로 DB 비밀번호나 OAuth Client Secret을 넣지 않습니다.
-- 인증은 서버 세션과 쿠키를 사용합니다. 브라우저 API 요청은 동일 출처 상대 경로로 전송됩니다.
-- 현재 설정은 개발 단계입니다. 운영 배포 전에는 CSRF 보호, HTTPS와 세션 쿠키 설정, SQL 바인딩 TRACE 로그, Swagger 공개 범위를 검토해야 합니다.
+- 인증은 서버 세션과 쿠키를 사용하며, Spring Security 기본 정책은 `.anyRequest().denyAll()`을 유지합니다. CSRF 실패 응답은 토큰 값을 노출하지 않는 고정 `ProblemDetail`(403) 계약을 따릅니다.
+- 프로덕션 프로파일(`application-prod.yml`) 및 `frontend/nginx.conf`에서는 Swagger UI/OpenAPI 문서를 차단하며, `geo $trusted_proxy` 기반 Forwarded 헤더 전달을 적용합니다.
+- 운영 배포 전에는 HTTPS·세션 쿠키(`Secure`/`SameSite`), 외부 PostgreSQL 연결 정보, YouTube Data API 키, 재생 기능 플래그 활성화 여부를 확인해야 합니다.
 
 프론트엔드 구현 상세와 기존 검증 기록은 [frontend/README.md](frontend/README.md)를 참고하세요. 화면 경로는 현재 라우터와 이 문서의 주요 화면 표를 기준으로 합니다.

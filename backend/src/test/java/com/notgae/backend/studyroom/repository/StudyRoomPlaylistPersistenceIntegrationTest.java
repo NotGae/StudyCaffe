@@ -1,15 +1,22 @@
 package com.notgae.backend.studyroom.repository;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistHistory;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueStatus;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistHistoryRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
+
 import com.notgae.backend.member.domain.Member;
 import com.notgae.backend.member.domain.OAuthProvider;
 import com.notgae.backend.member.repository.MemberRepository;
 import com.notgae.backend.studyroom.domain.*;
 
-import com.notgae.backend.studyroom.dto.StudyRoomPlaylistDtos;
-import com.notgae.backend.studyroom.service.StudyRoomPlaylistService;
-import com.notgae.backend.studyroom.service.StudyRoomVideoMetadataAttemptLimiter;
-import com.notgae.backend.studyroom.youtube.ValidatedYoutubeVideo;
-import com.notgae.backend.studyroom.youtube.YoutubeVideoMetadataClient;
+import com.notgae.backend.studyroom.watch.dto.StudyRoomPlaylistDtos;
+import com.notgae.backend.studyroom.watch.service.StudyRoomPlaylistService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomVideoMetadataAttemptLimiter;
+import com.notgae.backend.studyroom.watch.youtube.ValidatedYoutubeVideo;
+import com.notgae.backend.studyroom.watch.youtube.YoutubeVideoMetadataClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

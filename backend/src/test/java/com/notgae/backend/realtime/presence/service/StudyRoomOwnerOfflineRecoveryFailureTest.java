@@ -5,7 +5,7 @@ import com.notgae.backend.realtime.event.StudyRoomOwnerLookupFailedEvent;
 import com.notgae.backend.realtime.listener.StudyRoomOwnerStompConnectionListener;
 import com.notgae.backend.studyroom.domain.StudyRoomStatus;
 import com.notgae.backend.studyroom.repository.StudyRoomMemberRepository;
-import com.notgae.backend.studyroom.service.StudyRoomOwnerOfflineTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomOwnerOfflineTxService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,16 @@
 
 package com.notgae.backend.studyroom.controller;
 
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaybackStopReason;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomPlaylistItem;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueFinalStatus;
+import com.notgae.backend.studyroom.watch.domain.StudyRoomQueueStatus;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistHistoryRepository;
+import com.notgae.backend.studyroom.watch.repository.StudyRoomPlaylistItemRepository;
+import com.notgae.backend.studyroom.watch.service.StudyRoomAutoPlaybackTxService;
+import com.notgae.backend.studyroom.watch.service.StudyRoomStartupRecoveryTxService;
+
 import static com.notgae.backend.support.HttpCsrfTestSupport.withCsrf;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
