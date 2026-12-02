@@ -6,11 +6,21 @@ logging:
     org.hibernate.orm.jdbc.extract: "OFF"
     org.hibernate.stat: "OFF"
 spring:
+  data:
+    redis:
+      password: ${REDIS_PASSWORD:}
   jpa:
     show-sql: false
     properties:
       hibernate:
         generate_statistics: false
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: ${SESSION_COOKIE_SECURE:true}
+        same-site: lax
 springdoc:
   api-docs:
     enabled: false
