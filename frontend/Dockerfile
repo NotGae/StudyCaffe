@@ -17,12 +17,12 @@ RUN npm run build
 # =========================
 # 2. Runtime Stage
 # =========================
-FROM nginx:alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
-COPY --from=builder /app/dist /usr/share/nginx/html
+COPY --from=builder --chown=101:101 /app/dist /usr/share/nginx/html
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=101:101 nginx.conf /etc/nginx/conf.d/default.conf
 
-EXPOSE 80
+EXPOSE 8080
 
 CMD ["nginx", "-g", "daemon off;"]

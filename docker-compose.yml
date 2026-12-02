@@ -10,6 +10,7 @@ services:
       - .env
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      SESSION_COOKIE_SECURE: "false"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
 
@@ -30,7 +31,7 @@ services:
     container_name: app-frontend
 
     ports:
-      - '3000:80'
+      - '127.0.0.1:3000:8080'
 
     depends_on:
       - backend
