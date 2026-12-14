@@ -90,6 +90,18 @@ server:
   port: 8080
   forward-headers-strategy: native
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: studycaffe-backend
+
 youtube:
   data-api-key: ${YOUTUBE_DATA_API_KEY:}
 
