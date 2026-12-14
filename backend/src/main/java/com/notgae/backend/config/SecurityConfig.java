@@ -24,7 +24,9 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             @Value("${springdoc.swagger-ui.enabled:true}") boolean swaggerUiEnabled,
-            @Value("${springdoc.api-docs.enabled:true}") boolean apiDocsEnabled
+            @Value("${springdoc.api-docs.enabled:true}") boolean apiDocsEnabled,
+            @Value("${server.port:8080}") int serverPort,
+            @Value("${management.server.port:-1}") int managementPort
     ) throws Exception {
 
         http
@@ -35,6 +37,13 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(request ->
+                                managementPort > 0
+                                        && managementPort != serverPort
+                                        && request.getLocalPort() == managementPort
+                                        && ("/actuator/health".equals(request.getRequestURI())
+                                        || "/actuator/prometheus".equals(request.getRequestURI()))
+                        ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/csrf").permitAll()
                         // OAuth 시작 / callback
                         .requestMatchers(
