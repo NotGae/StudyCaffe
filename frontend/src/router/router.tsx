@@ -44,6 +44,18 @@ export default createBrowserRouter([
         }),
       },
       {
+        path: "/privacy",
+        lazy: async () => ({
+          Component: (await import("../pages/PrivacyPolicyPage")).default,
+        }),
+      },
+      {
+        path: "/terms",
+        lazy: async () => ({
+          Component: (await import("../pages/TermsPage")).default,
+        }),
+      },
+      {
         path: "*",
         lazy: async () => ({
           Component: (await import("../pages/NotFoundPage")).default,

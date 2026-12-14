@@ -67,10 +67,15 @@ export default function LoginPage() {
               </button>
             ))}
           </div>
-          <p className="small text-body-secondary mt-3" role="status">
+          <p className="small text-body-secondary mt-3 mb-2" role="status">
             {pending
               ? "선택한 서비스에서 로그인을 진행해 주세요."
               : "기존 소셜 계정으로 간편하게 시작합니다."}
+          </p>
+          <p className="small text-body-secondary mb-0">
+            로그인 시{" "}
+            <Link to={paths.terms}>이용약관</Link> 및{" "}
+            <Link to={paths.privacy}>개인정보처리방침</Link>에 동의하게 됩니다.
           </p>
           <div className="border-top pt-3 mt-4">
             <p className="small text-body-secondary mb-2">
