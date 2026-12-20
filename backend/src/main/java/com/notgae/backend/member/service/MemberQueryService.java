@@ -22,6 +22,7 @@ public class MemberQueryService {
 
         Member member = memberRepository
                 .findById(memberId)
+                .filter(m -> !m.isDeleted())
                 .orElseThrow(() ->
                         new BusinessException(
                                 ErrorCode.MEMBER_NOT_FOUND

@@ -60,8 +60,9 @@ spring:
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/naver"
             scope:
-              - name
+              - nickname
               - email
+              - profile_image
             client-name: Naver
 
         provider:

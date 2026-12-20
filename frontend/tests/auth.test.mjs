@@ -2,7 +2,7 @@ import { csrfCookieFixture } from './csrf-fixture.mjs';
 csrfCookieFixture();
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAuth, getAuthStatus, logout } from '../src/services/auth.ts';
+import { getAuth, getAuthStatus, logout, updateNickname, withdrawAccount } from '../src/services/auth.ts';
 const member = { id: '6f9e676b-4f76-45d2-a72c-d7d44d86712e', name: 'Member' };
 test('UUID session sends cookies and bypasses cache', async t => {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -68,4 +68,28 @@ test('logout does not report verified success when auth check is unavailable', a
     '/api/logout',
     '/api/me'
   ]);
+});
+
+test('updateNickname sends PATCH /api/me with CSRF token and returns updated member', async t => {
+  const updated = { ...member, name: '새닉네임' };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/me');
+    assert.equal(options.method, 'PATCH');
+    assert.equal(options.credentials, 'include');
+    assert.equal(options.headers.get('X-XSRF-TOKEN'), 'fixture-token');
+    assert.deepEqual(JSON.parse(options.body), { name: '새닉네임' });
+    return Response.json(updated);
+  });
+  assert.deepEqual(await updateNickname('새닉네임'), updated);
+});
+
+test('withdrawAccount sends DELETE /api/me with CSRF token and expects 204', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/me');
+    assert.equal(options.method, 'DELETE');
+    assert.equal(options.credentials, 'include');
+    assert.equal(options.headers.get('X-XSRF-TOKEN'), 'fixture-token');
+    return new Response(null, { status: 204 });
+  });
+  await withdrawAccount();
 });

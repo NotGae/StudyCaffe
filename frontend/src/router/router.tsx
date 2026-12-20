@@ -38,6 +38,12 @@ export default createBrowserRouter([
         return rooms.get(params.roomId!, request.signal);
       }, lazy: async () => ({ Component: (await import("../pages/RoomPage")).default }), errorElement: <RoomError /> },
       {
+        path: "/profile",
+        lazy: async () => ({
+          Component: (await import("../pages/ProfilePage")).default,
+        }),
+      },
+      {
         path: "/login",
         lazy: async () => ({
           Component: (await import("../pages/LoginPage")).default,

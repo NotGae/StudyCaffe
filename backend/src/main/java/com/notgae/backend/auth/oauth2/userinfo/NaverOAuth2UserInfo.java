@@ -33,6 +33,10 @@ public class NaverOAuth2UserInfo implements OAuth2UserInfo {
 
     @Override
     public String getName() {
+        String nickname = Objects.toString(response.get("nickname"), null);
+        if (nickname != null && !nickname.isBlank()) {
+            return nickname;
+        }
         return Objects.toString(response.get("name"), null);
     }
 
