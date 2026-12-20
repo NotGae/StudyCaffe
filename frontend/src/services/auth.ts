@@ -54,3 +54,14 @@ export async function logout(): Promise<void> {
   const auth = await getAuth();
   if (auth.authStatus !== "anonymous") throw new Error("세션 종료를 확인하지 못했습니다. 다시 확인해 주세요.");
 }
+
+export async function updateNickname(name: string): Promise<Member> {
+  return apiFetch<Member>("/me", {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function withdrawAccount(): Promise<void> {
+  await apiFetch<void>("/me", { method: "DELETE" }, 204);
+}

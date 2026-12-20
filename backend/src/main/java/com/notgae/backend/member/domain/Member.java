@@ -50,6 +50,12 @@ public class Member extends BaseTimeEntity {
   @Column(nullable = false, length = 20)
   private MemberRole role = MemberRole.ROLE_USER;
 
+  @Column(name = "nickname_customized", nullable = false)
+  private boolean nicknameCustomized = false;
+
+  @Column(name = "deleted_at")
+  private Instant deletedAt;
+
   private Member(String email, String name, String profileImage,
                  MemberRole role, OAuthProvider provider, String providerId) {
     this.email = email;
@@ -76,7 +82,32 @@ public class Member extends BaseTimeEntity {
 
   public void updateOAuthProfile(String email, String name, String profileImage) {
     this.email = email;
-    this.name = name;
+    if (!this.nicknameCustomized) {
+      this.name = name;
+    }
     this.profileImage = profileImage;
+  }
+
+  public void changeNickname(String nickname) {
+    if (nickname == null || nickname.isBlank() || nickname.length() > 30) {
+      throw new IllegalArgumentException("닉네임은 1~30자여야 합니다.");
+    }
+    this.name = nickname.trim();
+    this.nicknameCustomized = true;
+  }
+
+  public boolean isDeleted() {
+    return this.deletedAt != null;
+  }
+
+  public void withdraw(Instant now) {
+    Objects.requireNonNull(now, "now");
+    String suffix = this.id != null ? this.id.toString() : UUID.randomUUID().toString();
+    this.email = "deleted-" + suffix + "@deleted.local";
+    this.name = "탈퇴한 사용자";
+    this.profileImage = null;
+    this.providerId = "deleted:" + suffix;
+    this.nicknameCustomized = false;
+    this.deletedAt = now;
   }
 }
