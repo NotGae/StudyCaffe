@@ -11,7 +11,11 @@ public record StudyRoomMembersResponse(
     public record MemberItem(
             UUID memberId,
             String name,
-            String profileImage
+            String profileImage,
+            boolean guest
     ) {
+        public MemberItem(UUID memberId, String name, String profileImage) {
+            this(memberId, name, profileImage, false);
+        }
     }
 }

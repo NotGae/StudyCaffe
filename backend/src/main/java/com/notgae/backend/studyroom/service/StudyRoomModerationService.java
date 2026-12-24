@@ -66,7 +66,7 @@ public class StudyRoomModerationService {
 
         // 1. 대상 회원 잠금
         // 기존 가입/탈퇴 로직과 잠금 순서를 통일한다.
-        memberRepository.findByIdForUpdate(targetMemberId)
+        Member target = memberRepository.findByIdForUpdate(targetMemberId)
                 .orElseThrow(() ->
                         new BusinessException(
                                 ErrorCode.MEMBER_NOT_FOUND
@@ -112,7 +112,7 @@ public class StudyRoomModerationService {
                 );
 
         // 7. 활성 세션 정산 + 가입 관계 제거 + AFTER_COMMIT 이벤트 발행
-        evictJoinedMember(roomId, targetMemberId, membership);
+        evictJoinedMember(roomId, target, membership);
     }
 
     @Transactional
@@ -183,7 +183,7 @@ public class StudyRoomModerationService {
                 .ifPresent(membership ->
                         evictJoinedMember(
                                 roomId,
-                                targetMemberId,
+                                target,
                                 membership
                         )
                 );
@@ -261,9 +261,10 @@ public class StudyRoomModerationService {
 
     private void evictJoinedMember(
             Long roomId,
-            UUID targetMemberId,
+            Member target,
             StudyRoomMember membership
     ) {
+        UUID targetMemberId = target.getId();
 
         // 활성 공부 세션이 있다면 누적 시간 정산 후 종료
         sessionRepository
@@ -294,6 +295,11 @@ public class StudyRoomModerationService {
 
         // 현재 스터디룸에서 소속 제거
         roomMemberRepository.delete(membership);
+
+        // 게스트는 강퇴/차단 즉시 임시 계정 정리(Soft Delete + 익명화)
+        if (target.isGuest() && !target.isDeleted()) {
+            target.withdraw(clock.instant());
+        }
 
         eventPublisher.publishEvent(
                 new StudyRoomRosterChangedEvent(roomId)

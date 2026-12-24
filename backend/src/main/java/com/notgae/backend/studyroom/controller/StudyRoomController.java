@@ -8,6 +8,10 @@ import com.notgae.backend.studyroom.service.StudyRoomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
@@ -19,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -124,11 +129,29 @@ public class StudyRoomController {
     @DeleteMapping("/{roomId}/members/me")
     public ResponseEntity<Void> leave(
             @AuthenticationPrincipal CustomOAuth2User principal,
-            @PathVariable Long roomId
+            @PathVariable Long roomId,
+            HttpServletRequest request,
+            HttpServletResponse response
     ) {
         UUID memberId = principal.getMemberId();
 
         studyRoomService.leave(roomId, memberId);
+
+        boolean isGuest = principal.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_GUEST".equals(a.getAuthority()));
+        if (isGuest) {
+            HttpSession session = request.getSession(false);
+            if (session != null) {
+                session.invalidate();
+            }
+            SecurityContextHolder.clearContext();
+
+            Cookie jsession = new Cookie("JSESSIONID", "");
+            jsession.setPath("/");
+            jsession.setHttpOnly(true);
+            jsession.setMaxAge(0);
+            response.addCookie(jsession);
+        }
 
         return ResponseEntity.noContent().build();
     }

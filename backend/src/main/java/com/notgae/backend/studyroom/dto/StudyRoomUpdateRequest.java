@@ -16,9 +16,15 @@ public record StudyRoomUpdateRequest(
         String category,
 
         @Size(max = 200)
-        String notice
+        String notice,
+
+        Boolean allowGuests
 ) {
         public StudyRoomUpdateRequest(String name, String description) {
-                this(name, description, null, null);
+                this(name, description, null, null, null);
+        }
+
+        public StudyRoomUpdateRequest(String name, String description, String category, String notice) {
+                this(name, description, category, notice, null);
         }
 }

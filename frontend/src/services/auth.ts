@@ -20,6 +20,10 @@ export type AuthStatus = "authenticated" | "anonymous" | "unavailable";
 export type Member = { id: string; email: string; name: string; profileImage: string | null; provider: string };
 export type AuthData = { authStatus: AuthStatus; member: Member | null };
 
+export function isGuestMember(member: Member | null | undefined): boolean {
+  return member?.provider === "GUEST";
+}
+
 export async function getAuth(signal?: AbortSignal): Promise<AuthData> {
   try {
     await ensureCsrf(signal);

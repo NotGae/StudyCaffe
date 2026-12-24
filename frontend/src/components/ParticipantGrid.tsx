@@ -46,9 +46,9 @@ export function ParticipantGrid({ roomId, ownerId, myId, presence, studyStatus, 
           {reaction && <div key={reaction.id} className="participant-reaction-pop" aria-live="polite" aria-label={`응원 ${reaction.emoji}`}>{reaction.emoji}</div>}
           <ProfileAvatar profile={person.profile}/>
           <div className="participant-name">{person.profile?.name ?? "참여자 정보 불러오는 중"}</div>
-          <div className="participant-badges">{person.isMe && <span className="badge text-bg-primary">나</span>}{person.isOwner && <span className="badge text-bg-secondary">방장</span>}</div>
+          <div className="participant-badges">{person.isMe && <span className="badge text-bg-primary">나</span>}{person.isOwner && <span className="badge text-bg-secondary">방장</span>}{person.profile?.guest && <span className="badge text-bg-info">게스트</span>}</div>
           <div className="participant-online">● {presence.error ? "마지막 확인 온라인" : "온라인"}</div>
-          <MemberStudyStatus value={studyStatus.members.get(person.memberId)}/>
+          {person.profile?.guest ? <div className="text-body-secondary small ms-3 mt-1">채팅 · 같이보기</div> : <MemberStudyStatus value={studyStatus.members.get(person.memberId)}/>}
           {!person.isMe && connected && onReact && <div className="participant-cheer-bar" role="group" aria-label={`${person.profile?.name ?? "참여자"} 응원하기`}>
             {REACTION_EMOJIS.map(emoji => <button key={emoji} type="button" className="participant-cheer-btn" title={`${emoji} 조용한 응원 보내기`} aria-label={`${emoji} 응원 보내기`} onClick={() => onReact(person.memberId, emoji)}>{emoji}</button>)}
           </div>}

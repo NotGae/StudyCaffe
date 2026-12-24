@@ -7,6 +7,7 @@ export function RoomForm({ room, pending, onSubmit }: { room?: StudyRoom; pendin
   const [description, setDescription] = useState(room?.description ?? "");
   const [category, setCategory] = useState(room?.category ?? "");
   const [notice, setNotice] = useState(room?.notice ?? "");
+  const [allowGuests, setAllowGuests] = useState(room?.allowGuests ?? false);
   const [capacity, setCapacity] = useState("10");
   const [visibility, setVisibility] = useState<RoomVisibility>("PUBLIC");
   const [password, setPassword] = useState("");
@@ -23,6 +24,7 @@ export function RoomForm({ room, pending, onSubmit }: { room?: StudyRoom; pendin
       description,
       category: category.trim() || null,
       notice: notice.trim() || null,
+      allowGuests,
       ...(!room ? { capacity: Number(capacity), visibility, ...(visibility === "PRIVATE" ? { password } : {}) } : {}),
     });
   }
@@ -34,6 +36,11 @@ export function RoomForm({ room, pending, onSubmit }: { room?: StudyRoom; pendin
     </select></label>
     <label className="form-label">고정 공지 (1줄, 선택)<input className="form-control" maxLength={200} placeholder="예: 50분 집중 / 10분 휴식, 잡담은 쉬는 시간에!" value={notice} onChange={e => setNotice(e.target.value)} /></label>
     <label className="form-label">설명<textarea className="form-control" maxLength={500} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
+    <div className="form-check">
+      <input id="room-allow-guests" className="form-check-input" type="checkbox" checked={allowGuests} onChange={e => setAllowGuests(e.target.checked)} />
+      <label className="form-check-label" htmlFor="room-allow-guests">게스트 입장 허용</label>
+      <div className="form-text">비로그인 사용자도 닉네임을 입력해 채팅과 유튜브 같이 보기에 참여할 수 있습니다. (공부 타이머 제외)</div>
+    </div>
     {!room && <label className="form-label">정원 (2~50명)<input className="form-control" type="number" min={2} max={50} required value={capacity} onChange={e => setCapacity(e.target.value)} /></label>}
     {!room && <>
       <label className="form-label">공개 설정<select className="form-select" value={visibility} onChange={e => { setVisibility(e.target.value as RoomVisibility); setPassword(""); setShowPassword(false); setPasswordError(null); }}>

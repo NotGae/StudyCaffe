@@ -283,7 +283,7 @@ function RoomChatSession({ roomId, memberId, ownerId, timer }: Props) {
           if (el.scrollTop < 48 && capabilities?.history && history.initialized && !history.error && status === "connected") void historyConnection.current?.load(); }
       }}>
         {history.initialized && messages.length === 0 && <div className="empty-state"><p>조용한 응원 한마디,<br/>첫 메시지를 남겨보세요.</p></div>}
-        {messages.map(message => <article key={message.id} data-message-id={message.id} className={`chat-message ${message.senderId === memberId ? "mine" : ""}`}><div className="chat-message-meta"><strong>{message.senderName}{message.senderId === memberId && " (나)"}</strong><time dateTime={message.createdAt}>{chatTime(message.createdAt)}</time></div><p>{message.content}</p></article>)}
+        {messages.map(message => <article key={message.id} data-message-id={message.id} className={`chat-message ${message.senderId === memberId ? "mine" : ""}`}><div className="chat-message-meta"><strong>{message.senderName}{roster.members.get(message.senderId)?.guest && <span className="badge text-bg-info ms-1">게스트</span>}{message.senderId === memberId && " (나)"}</strong><time dateTime={message.createdAt}>{chatTime(message.createdAt)}</time></div><p>{message.content}</p></article>)}
       </div>
       {unread > 0 && <button className="btn btn-outline-primary chat-unread mb-2" onClick={() => { follow.current = true; if (list.current) list.current.scrollTop = list.current.scrollHeight; setUnread(0); }}>새 메시지 {unread}개 ↓</button>}
       {notice && <p role="status" className="chat-help">{notice}</p>}

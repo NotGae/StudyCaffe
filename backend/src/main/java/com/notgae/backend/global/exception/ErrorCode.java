@@ -16,6 +16,7 @@ public enum ErrorCode {
     ROOM_ALREADY_IN_ANOTHER_ROOM(HttpStatus.CONFLICT, "이미 다른 스터디룸에 소속되어 있습니다."),
     ROOM_NOT_JOINED(HttpStatus.CONFLICT, "가입하지 않은 스터디룸입니다."),
     ROOM_FULL(HttpStatus.CONFLICT, "스터디룸 정원이 초과되었습니다."),
+    ROOM_GUEST_NOT_ALLOWED(HttpStatus.FORBIDDEN, "게스트 입장이 허용되지 않은 스터디룸입니다."),
     ROOM_OWNER_ONLY(HttpStatus.FORBIDDEN, "스터디룸 방장만 수행할 수 있습니다."),
     ROOM_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "방장은 스터디룸을 탈퇴할 수 없습니다."),
     ROOM_HAS_MEMBERS(HttpStatus.CONFLICT, "다른 가입자가 남아 있어 폐쇄할 수 없습니다."),

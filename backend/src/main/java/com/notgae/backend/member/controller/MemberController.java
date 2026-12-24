@@ -1,6 +1,8 @@
 package com.notgae.backend.member.controller;
 
 import com.notgae.backend.auth.oauth2.CustomOAuth2User;
+import com.notgae.backend.global.exception.BusinessException;
+import com.notgae.backend.global.exception.ErrorCode;
 import com.notgae.backend.member.dto.MemberProfileUpdateRequest;
 import com.notgae.backend.member.dto.MemberResponse;
 import com.notgae.backend.member.service.MemberAccountService;
@@ -11,6 +13,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api")
@@ -31,11 +35,21 @@ public class MemberController {
 
     @GetMapping("/me")
     public MemberResponse me(
-            @AuthenticationPrincipal CustomOAuth2User principal
+            @AuthenticationPrincipal CustomOAuth2User principal,
+            HttpServletRequest request,
+            HttpServletResponse response
     ) {
-        return memberQueryService.getMember(
-                principal.getMemberId()
-        );
+        try {
+            return memberQueryService.getMember(
+                    principal.getMemberId()
+            );
+        } catch (BusinessException ex) {
+            if (ex.getErrorCode() == ErrorCode.MEMBER_NOT_FOUND) {
+                clearSession(request, response);
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "인증이 만료되었습니다.");
+            }
+            throw ex;
+        }
     }
 
     @PatchMapping("/me")
@@ -56,7 +70,12 @@ public class MemberController {
             HttpServletResponse response
     ) {
         memberAccountService.withdraw(principal.getMemberId());
+        clearSession(request, response);
 
+        return ResponseEntity.noContent().build();
+    }
+
+    private void clearSession(HttpServletRequest request, HttpServletResponse response) {
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
@@ -68,7 +87,5 @@ public class MemberController {
         jsession.setHttpOnly(true);
         jsession.setMaxAge(0);
         response.addCookie(jsession);
-
-        return ResponseEntity.noContent().build();
     }
 }

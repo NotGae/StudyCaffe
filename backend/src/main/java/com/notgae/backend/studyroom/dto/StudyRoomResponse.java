@@ -19,7 +19,8 @@ public record StudyRoomResponse(
         StudyRoomVisibility visibility,
         boolean passwordRequired,
         String category,
-        String notice
+        String notice,
+        boolean allowGuests
 ) {
 
     public StudyRoomResponse(
@@ -34,7 +35,24 @@ public record StudyRoomResponse(
             StudyRoomVisibility visibility,
             boolean passwordRequired
     ) {
-        this(id, ownerId, name, description, capacity, memberCount, status, createdAt, visibility, passwordRequired, null, null);
+        this(id, ownerId, name, description, capacity, memberCount, status, createdAt, visibility, passwordRequired, null, null, false);
+    }
+
+    public StudyRoomResponse(
+            Long id,
+            UUID ownerId,
+            String name,
+            String description,
+            Integer capacity,
+            long memberCount,
+            StudyRoomStatus status,
+            Instant createdAt,
+            StudyRoomVisibility visibility,
+            boolean passwordRequired,
+            String category,
+            String notice
+    ) {
+        this(id, ownerId, name, description, capacity, memberCount, status, createdAt, visibility, passwordRequired, category, notice, false);
     }
 
     public static StudyRoomResponse from(
@@ -53,7 +71,8 @@ public record StudyRoomResponse(
                 room.getVisibility(),
                 room.isPrivate(),
                 room.getCategory(),
-                room.getNotice()
+                room.getNotice(),
+                room.isAllowGuests()
         );
     }
 }

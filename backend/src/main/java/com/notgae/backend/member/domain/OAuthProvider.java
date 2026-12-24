@@ -2,7 +2,8 @@ package com.notgae.backend.member.domain;
 
 public enum OAuthProvider {
     GOOGLE,
-    NAVER;
+    NAVER,
+    GUEST;
 
     public static OAuthProvider from(String registrationId) {
         return switch (registrationId.toLowerCase()) {
