@@ -7,7 +7,7 @@ export type StudyRoom = {
   id: number; ownerId: string; name: string; description: string | null;
   capacity: number; memberCount: number; status: "ACTIVE" | "CLOSED"; createdAt: string;
   visibility?: RoomVisibility; passwordRequired?: boolean;
-  category?: string | null; notice?: string | null;
+  category?: string | null; notice?: string | null; allowGuests?: boolean;
 };
 export type RoomPage = { content: StudyRoom[]; totalElements: number; totalPages: number; number: number; first: boolean; last: boolean };
 type PageResponse = PaginatedResponse<StudyRoom>;
@@ -24,7 +24,7 @@ export function normalizePage(response: PageResponse): RoomPage {
     last: page.number + 1 >= page.totalPages,
   };
 }
-export type RoomInput = { name: string; description: string; capacity?: number; category?: string | null; notice?: string | null };
+export type RoomInput = { name: string; description: string; capacity?: number; category?: string | null; notice?: string | null; allowGuests?: boolean };
 export type RoomVisibility = "PUBLIC" | "PRIVATE";
 export type RoomVisibilityInput = { visibility: "PUBLIC" } | { visibility: "PRIVATE"; password: string };
 export type RoomCreateInput = RoomInput & { visibility?: RoomVisibility; password?: string };
@@ -53,11 +53,12 @@ export const rooms = {
   list: async (page: number, signal?: AbortSignal) => normalizePage(await apiFetch<PageResponse>(`/study-rooms?page=${page}&size=20`, { signal })),
   get: (id: string, signal?: AbortSignal) => apiFetch<StudyRoom>(`/study-rooms/${id}`, { signal }),
   create: (input: RoomCreateInput) => {
-    const { name, description, capacity, visibility, password, category, notice } = input;
-    return apiFetch<StudyRoom>("/study-rooms", { method: "POST", body: JSON.stringify({ name, description, capacity, visibility, ...(category !== undefined ? { category: category?.trim() || null } : {}), ...(notice !== undefined ? { notice: notice?.trim() || null } : {}), ...(visibility === "PRIVATE" ? { password } : {}) }) }, 201);
+    const { name, description, capacity, visibility, password, category, notice, allowGuests } = input;
+    return apiFetch<StudyRoom>("/study-rooms", { method: "POST", body: JSON.stringify({ name, description, capacity, visibility, ...(category !== undefined ? { category: category?.trim() || null } : {}), ...(notice !== undefined ? { notice: notice?.trim() || null } : {}), ...(allowGuests !== undefined ? { allowGuests } : {}), ...(visibility === "PRIVATE" ? { password } : {}) }) }, 201);
   },
-  update: (id: number, input: RoomInput) => apiFetch<StudyRoom>(`/study-rooms/${id}`, { method: "PATCH", body: JSON.stringify({ name: input.name, description: input.description, ...(input.category !== undefined ? { category: input.category?.trim() || null } : {}), ...(input.notice !== undefined ? { notice: input.notice?.trim() || null } : {}) }) }),
+  update: (id: number, input: RoomInput) => apiFetch<StudyRoom>(`/study-rooms/${id}`, { method: "PATCH", body: JSON.stringify({ name: input.name, description: input.description, ...(input.category !== undefined ? { category: input.category?.trim() || null } : {}), ...(input.notice !== undefined ? { notice: input.notice?.trim() || null } : {}), ...(input.allowGuests !== undefined ? { allowGuests: input.allowGuests } : {}) }) }),
   join: (id: number, password?: string) => apiFetch<StudyRoom>(`/study-rooms/${id}/join`, { method: "POST", ...(password !== undefined ? { body: JSON.stringify({ password }) } : {}) }, 200),
+  guestJoin: (id: number, nickname: string, password?: string) => apiFetch<StudyRoom>(`/study-rooms/${id}/guest-join`, { method: "POST", body: JSON.stringify({ nickname, ...(password !== undefined ? { password } : {}) }) }, 200),
   leave: (id: number) => apiFetch<void>(`/study-rooms/${id}/members/me`, { method: "DELETE" }, 204),
   close: (id: number) => apiFetch<void>(`/study-rooms/${id}`, { method: "DELETE" }, 204),
 };

@@ -79,6 +79,28 @@ public class Member extends BaseTimeEntity {
             MemberRole.ROLE_USER, provider, providerId);
   }
 
+  public static Member createGuest(String nickname) {
+    String normalized = nickname == null ? "" : nickname.trim();
+    if (normalized.isEmpty() || normalized.length() > 20) {
+      throw new IllegalArgumentException("게스트 닉네임은 1~20자여야 합니다.");
+    }
+    String token = UUID.randomUUID().toString();
+    Member guest = new Member(
+            "guest-" + token + "@guest.local",
+            normalized,
+            null,
+            MemberRole.ROLE_GUEST,
+            OAuthProvider.GUEST,
+            "guest:" + token
+    );
+    guest.nicknameCustomized = true;
+    return guest;
+  }
+
+  public boolean isGuest() {
+    return this.role == MemberRole.ROLE_GUEST || this.provider == OAuthProvider.GUEST;
+  }
+
 
   public void updateOAuthProfile(String email, String name, String profileImage) {
     this.email = email;

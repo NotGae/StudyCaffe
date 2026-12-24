@@ -1,5 +1,5 @@
 import { apiFetch, ApiError } from "./api.ts";
-export type MemberProfile = { memberId: string; name: string; profileImage: string | null };
+export type MemberProfile = { memberId: string; name: string; profileImage: string | null; guest?: boolean };
 export type MemberRoster = { roomId: number; members: MemberProfile[] };
 export type RosterState = { members: Map<string, MemberProfile>; initialized: boolean; loading: boolean; error: string };
 export const emptyRoster = (): RosterState => ({ members: new Map(), initialized: false, loading: false, error: "" });
@@ -11,7 +11,7 @@ export function parseRoster(value: unknown, roomId: number): MemberRoster {
   const members = data.members.map(member => {
     if (!member || typeof member.memberId !== "string" || !member.memberId.trim() || typeof member.name !== "string" || !member.name.trim() ||
       (member.profileImage !== null && typeof member.profileImage !== "string")) return invalid();
-    return { memberId: member.memberId, name: member.name, profileImage: member.profileImage };
+    return { memberId: member.memberId, name: member.name, profileImage: member.profileImage, ...(member.guest === true ? { guest: true } : {}) };
   });
   if (new Set(members.map(m => m.memberId)).size !== members.length) return invalid();
   return { roomId, members };

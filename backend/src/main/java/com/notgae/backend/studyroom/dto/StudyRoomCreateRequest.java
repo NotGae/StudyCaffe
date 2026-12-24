@@ -28,14 +28,16 @@ public record StudyRoomCreateRequest(
         String category,
 
         @Size(max = 200)
-        String notice
+        String notice,
+
+        Boolean allowGuests
 ) {
         public StudyRoomCreateRequest(
                 String name,
                 String description,
                 Integer capacity
         ) {
-                this(name, description, capacity, null, null, null, null);
+                this(name, description, capacity, null, null, null, null, null);
         }
 
         public StudyRoomCreateRequest(
@@ -45,6 +47,18 @@ public record StudyRoomCreateRequest(
                 StudyRoomVisibility visibility,
                 String password
         ) {
-                this(name, description, capacity, visibility, password, null, null);
+                this(name, description, capacity, visibility, password, null, null, null);
+        }
+
+        public StudyRoomCreateRequest(
+                String name,
+                String description,
+                Integer capacity,
+                StudyRoomVisibility visibility,
+                String password,
+                String category,
+                String notice
+        ) {
+                this(name, description, capacity, visibility, password, category, notice, null);
         }
 }

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useRevalidator, useRouteLoaderData } from "react-router-dom";
 import type { RootData } from "../services/myStudyRoom";
+import { isGuestMember } from "../services/auth";
 import { ApiError } from "../services/api";
 import { rooms } from "../services/studyRooms";
 import type { RoomCreateInput } from "../services/studyRooms";
@@ -9,7 +10,8 @@ import type { RoomActionFeedback } from "../services/roomActions";
 import { RoomForm } from "../components/RoomForm";
 import { RoomActionError, RoomMembershipPolicy } from "../components/RoomMembershipPolicy";
 export default function CreateRoomPage() {
-  const { authStatus, membership } = useRouteLoaderData("root") as RootData;
+  const { authStatus, member, membership } = useRouteLoaderData("root") as RootData;
+  const guest = isGuestMember(member);
   const navigate = useNavigate();
   const revalidator = useRevalidator();
   const locked = useRef(false);
@@ -41,7 +43,12 @@ export default function CreateRoomPage() {
         <RoomActionError feedback={error} />
 
         {authStatus === "authenticated" ? (
-          membership.status === "unavailable" ? (
+          guest ? (
+            <div className="alert alert-info">
+              <p className="mb-2">게스트 계정은 스터디룸을 만들 수 없습니다. 게스트 종료 후 소셜 로그인으로 방을 만들어 보세요.</p>
+              <Link to="/study-rooms">스터디룸 목록으로 이동</Link>
+            </div>
+          ) : membership.status === "unavailable" ? (
             <div className="alert alert-warning" role="alert">
               <p>
                 현재 소속된 스터디룸을 확인하지 못했습니다.

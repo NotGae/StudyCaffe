@@ -79,6 +79,9 @@ public class StudyRoom extends BaseTimeEntity {
     @Column(name = "watch_enabled", nullable = false)
     private boolean watchEnabled = false;
 
+    @Column(name = "allow_guests", nullable = false)
+    private boolean allowGuests = false;
+
     @Column(name = "auto_playback_enabled", nullable = false)
     private boolean autoPlaybackEnabled = false;
 
@@ -107,7 +110,8 @@ public class StudyRoom extends BaseTimeEntity {
             String notice,
             Integer capacity,
             StudyRoomVisibility visibility,
-            String passwordHash
+            String passwordHash,
+            Boolean allowGuests
     ) {
         if (capacity == null || capacity < 2 || capacity > 50) {
             throw new IllegalArgumentException(
@@ -133,6 +137,7 @@ public class StudyRoom extends BaseTimeEntity {
         this.capacity = capacity;
         this.visibility = resolvedVisibility;
         this.passwordHash = passwordHash;
+        this.allowGuests = Boolean.TRUE.equals(allowGuests);
     }
 
     public void enableAutoPlayback() {
@@ -274,10 +279,17 @@ public class StudyRoom extends BaseTimeEntity {
     }
 
     public void update(String name, String description, String category, String notice) {
+        update(name, description, category, notice, null);
+    }
+
+    public void update(String name, String description, String category, String notice, Boolean allowGuests) {
         this.name = name;
         this.description = description;
         this.category = normalizeOptional(category);
         this.notice = normalizeOptional(notice);
+        if (allowGuests != null) {
+            this.allowGuests = allowGuests;
+        }
     }
 
     private static String normalizeOptional(String value) {

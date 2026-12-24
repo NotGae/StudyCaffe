@@ -135,6 +135,7 @@ public class StudyRoomService {
                 .capacity(capacity)
                 .visibility(visibility)
                 .passwordHash(passwordHash)
+                .allowGuests(Boolean.TRUE.equals(request.allowGuests()))
                 .build();
 
         roomRepository.save(room);
@@ -328,7 +329,7 @@ public class StudyRoomService {
     public void leave(Long roomId, UUID memberId) {
 
         // 1. 회원 행 잠금
-        getMemberForUpdate(memberId);
+        Member member = getMemberForUpdate(memberId);
 
         // 2. 방 행 잠금
         StudyRoom room = getRoomForUpdate(roomId);
@@ -362,6 +363,11 @@ public class StudyRoomService {
 
         // 6. 소속 관계 제거
         roomMemberRepository.delete(roomMember);
+
+        // 게스트는 퇴장 즉시 임시 계정 정리(Soft Delete + 익명화)
+        if (member.isGuest() && !member.isDeleted()) {
+            member.withdraw(clock.instant());
+        }
 
         eventPublisher.publishEvent(
                 new StudyRoomRosterChangedEvent(roomId)
@@ -397,7 +403,8 @@ public class StudyRoomService {
                 request.name(),
                 request.description(),
                 request.category(),
-                request.notice()
+                request.notice(),
+                request.allowGuests()
         );
 
         long count = roomMemberRepository.countByRoomId(roomId);

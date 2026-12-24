@@ -69,7 +69,8 @@ public class StudyRoomMemberQueryService {
                             return new StudyRoomMembersResponse.MemberItem(
                                     member.getId(),
                                     member.getName(),
-                                    member.getProfileImage()
+                                    member.getProfileImage(),
+                                    member.isGuest()
                             );
                         })
                         .toList();
