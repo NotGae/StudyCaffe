@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /oauth2/
+Disallow: /login/oauth2/
+Disallow: /ws
+Disallow: /my-study
+Disallow: /profile
+Disallow: /study-rooms/new
